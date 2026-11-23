@@ -104,6 +104,20 @@ Cada producto de tienda tiene tres precios: **precio 1** (detalle, el de siempre
 - **Rebajo:** solo se hace sobre el **precio 1**. No se puede rebajar un par que va a promoción o mayorista (hay que ponerle precio normal antes). El rebajo tampoco puede bajar del precio 2 o del precio 3 del producto, ni del costo; la caja no muestra ese mínimo, porque puede ser el costo.
 - **Control en el servidor:** la venta se valida otra vez al llegar. El piso (costo) y el rebajo máximo se rechazan. Si la lista o el precio cobrado no coinciden con lo que el sistema espera (por ejemplo, cambió un precio sin internet), la venta se guarda y queda la alerta *revisar precio*.
 
+## Libro propio de cada tienda (gastos, ingresos, depósitos y cierre)
+
+Cada tienda lleva su **libro propio** con sus cuentas (`backend/src/pos/libro-tienda/cuentas-tienda.ts`). Cada asiento de la tienda se graba junto con su asiento en el libro de la empresa, en la misma transacción, así que la tienda se audita desde el sistema y se consolida sola.
+
+- **Cuentas de la tienda:** 1110 Gaveta (efectivo), 1120 Cobros con tarjeta, SINPE y transferencia, 1130 Depósitos a banco, 4100 Ventas, 4200 Sobrantes, 5440 Faltantes, 5911 a 5915 gastos por categoría. Cada una se consolida con una cuenta que ya existe en la empresa (1100, la cuenta bancaria del medio, 4100, 4200, 5440 o 5900). No cambia el plan de cuentas de la empresa.
+- **Gastos:** el encargado los registra desde la caja (solo con la caja abierta y con internet): categoría, monto, descripción y, si hay, proveedor y factura. Quedan **pendientes** hasta que administración los **apruebe** (Panel → Tienda → Libro de tienda) o los **rechace** con motivo. Al aprobarse, generan el asiento. Mientras estén registrados (no rechazados), descuentan del efectivo esperado de la caja.
+- **Depósitos:** la caja lleva efectivo de la gaveta a una cuenta bancaria, con boleta o referencia. Genera el asiento al registrarse.
+- **Cierre:** el efectivo esperado es fondo + ventas en efectivo − gastos − depósitos del turno. El faltante va a 5440 y el sobrante a 4200, en los dos libros. Una caja de prueba no toca los libros.
+- **Anulaciones:** anular una venta revierte también su asiento en la tienda.
+- **Reportes** (Libro de tienda): gastos por categoría, ingresos por día y medio de pago (con sobrantes y faltantes), depósitos, el libro con el saldo de cada cuenta y la **verificación** que compara cada asiento de la tienda con el de la empresa.
+- **Modo de prueba:** con el modo de prueba encendido no se registran gastos ni depósitos.
+- **Costo de ventas:** queda solo en el libro de la empresa (inventario 1305 y costo 5100); el libro de la tienda no lo lleva.
+- **Pendiente de la contadora:** confirmar el plan de cuentas de la tienda antes de desplegar.
+
 ## Informes en CSV
 
 - **En la caja** (funcionan sin internet, con lo guardado en la computadora): *Inventario → Descargar inventario* y *Ventas de hoy → Descargar informe de ventas* (hoy, 7 días, 30 días o todo lo guardado; las ventas ya enviadas se conservan 45 días). El informe de ventas trae una fila por producto vendido; el total del tiquete va solo en su primera línea para que no se sume dos veces.

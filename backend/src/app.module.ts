@@ -68,6 +68,7 @@ import { PosVentaLinea } from './pos/pos-venta-linea.entity.js';
 import { PosPago } from './pos/pos-pago.entity.js';
 import { PosCaja } from './pos/pos-caja.entity.js';
 import { PosTiendaPerfil } from './pos/pos-tienda-perfil.entity.js';
+import { TiendaAsiento, TiendaAsientoLinea, PosGasto, PosDeposito } from './pos/libro-tienda/libro-tienda.entities.js';
 import { PosConfiguracion } from './pos/pos-configuracion.entity.js';
 import { OrdenTienda } from './pos/orden-tienda.entity.js';
 import { OrdenTiendaLinea } from './pos/orden-tienda-linea.entity.js';
@@ -166,6 +167,10 @@ import { MarcaApp } from './planilla/marca-app.entity.js';
           PosPago,
           PosCaja,
           PosTiendaPerfil,
+          TiendaAsiento,
+          TiendaAsientoLinea,
+          PosGasto,
+          PosDeposito,
           PosActividad,
           UsoEvento,
           PosConfiguracion,

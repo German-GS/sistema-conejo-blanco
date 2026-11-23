@@ -22,6 +22,8 @@ import { OrdenesTiendaService, type ResultadoOrdenSync } from './ordenes-tienda.
 import { AjustesTiendaService } from './ajustes-tienda.service.js';
 import { PerfilesTiendaService } from './perfiles-tienda.service.js';
 import { EspejoPruebaService } from './espejo-prueba.service.js';
+import { LibroTiendaService } from './libro-tienda/libro-tienda.service.js';
+import { CUENTA_TIENDA, type LineaTienda } from './libro-tienda/cuentas-tienda.js';
 import { ActividadTiendaService } from '../actividad-tienda/actividad-tienda.service.js';
 import { redondear } from '../common/utils/dinero.util.js';
 import { Cliente } from '../clientes/cliente.entity.js';
@@ -68,6 +70,7 @@ export class PosService {
     private readonly perfiles: PerfilesTiendaService,
     private readonly espejo: EspejoPruebaService,
     private readonly actividad: ActividadTiendaService,
+    private readonly libro: LibroTiendaService,
     @InjectRepository(PosVenta) private readonly ventaRepo: Repository<PosVenta>,
     @InjectRepository(PosCaja) private readonly cajaRepo: Repository<PosCaja>,
     @InjectRepository(PosConfiguracion) private readonly configRepo: Repository<PosConfiguracion>,
@@ -137,6 +140,8 @@ export class PosService {
       ordenesRecientes: recientes,
       promoMinimoPares: PROMO_MINIMO_PARES,
       clientes,
+      // Cuentas bancarias a donde se pueden llevar los depósitos (la caja general no cuenta).
+      bancos: await this.dataSource.query(`SELECT id, nombre FROM cuentas_bancarias WHERE activa AND NOT es_caja ORDER BY nombre`),
       variantes,
     };
   }
@@ -257,7 +262,9 @@ export class PosService {
        WHERE v.caja_id = $1 AND v.estado = 'vigente' AND NOT v.es_prueba AND p.medio = 'efectivo'`,
       [c.id],
     );
-    const esperado = redondear(Number(caja.fondoInicial) + Number(efectivo));
+    // Gastos y depósitos salen de la gaveta: el efectivo esperado los descuenta.
+    const movimientos = await this.libro.movimientosDeCaja(this.dataSource.manager, c.id);
+    const esperado = redondear(Number(caja.fondoInicial) + Number(efectivo) - movimientos.gastos - movimientos.depositos);
     const contado = redondear(contadoPorDesglose ?? c.efectivoContado ?? esperado);
     // Otros medios: lo que suma el sistema en cada uno y lo que se contó del voucher / SINPE.
     const porMedio: Array<{ medio: string; total: string }> = await this.dataSource.query(
@@ -276,15 +283,22 @@ export class PosService {
         mediosContados[medio] = redondear(Number(monto));
       }
     }
-    await this.cajaRepo.update(c.id, {
-      cerradaEn: new Date(c.cerradaEn),
-      efectivoEsperado: esperado.toFixed(2),
-      efectivoContado: contado.toFixed(2),
-      desgloseContado: desglose,
-      mediosContados,
-      mediosEsperados,
-      diferencia: redondear(contado - esperado).toFixed(2),
-      notas: c.notas ?? caja.notas,
+    const diferencia = redondear(contado - esperado);
+    const cierre = new Date(c.cerradaEn);
+    const [{ e: tienePruebas }] = await this.dataSource.query('SELECT EXISTS(SELECT 1 FROM pos_ventas WHERE caja_id = $1 AND es_prueba) AS e', [c.id]);
+    await this.dataSource.transaction(async (manager) => {
+      await manager.update(PosCaja, c.id, {
+        cerradaEn: cierre,
+        efectivoEsperado: esperado.toFixed(2),
+        efectivoContado: contado.toFixed(2),
+        desgloseContado: desglose,
+        mediosContados,
+        mediosEsperados,
+        diferencia: diferencia.toFixed(2),
+        notas: c.notas ?? caja.notas,
+      });
+      // El faltante o sobrante va a los libros, salvo en una caja de prueba.
+      if (!tienePruebas) await this.libro.asentarDiferenciaCierre(manager, caja.ubicacionId, c.id, fechaCR(cierre), diferencia);
     });
   }
 
@@ -466,24 +480,29 @@ export class PosService {
     }
     const etiqueta = numeroTexto(tienda.codigo, venta.numero);
 
-    const porCuenta = new Map<string, number>();
+    // Libro de la tienda y su consolidación en la empresa: efectivo a la gaveta; tarjeta, SINPE y transferencia a su cuenta bancaria.
+    const lineasTienda: LineaTienda[] = [];
     for (const p of venta.pagos) {
       const cuentaId = this.cuentaMedio(p.medio, cfg);
-      let codigo: string = CUENTA.CAJA;
+      let codigo: string | null = null;
       if (cuentaId) {
         const banco = await manager.findOne(CuentaBancaria, { where: { id: cuentaId }, relations: { cuentaContable: true } });
         if (banco?.cuentaContable) codigo = banco.cuentaContable.codigo;
       }
-      porCuenta.set(codigo, redondear((porCuenta.get(codigo) ?? 0) + Number(p.monto)));
+      const monto = redondear(Number(p.monto));
+      if (codigo) lineasTienda.push({ cuenta: CUENTA_TIENDA.COBROS_ELECTRONICOS, debe: monto, cuentaEmpresa: codigo });
+      else lineasTienda.push({ cuenta: CUENTA_TIENDA.GAVETA, debe: monto });
     }
     const total = Number(venta.total);
     if (total > 0) {
-      await this.contabilidad.registrarAsientoEnTransaccion(manager, {
+      await this.libro.asentarEnTransaccion(manager, {
+        ubicacionId: tienda.id,
         fecha,
         descripcion: `Venta POS ${etiqueta}${nota}`.slice(0, 255),
         origenTipo: REFERENCIA,
         origenId: venta.id,
-        lineas: [...[...porCuenta.entries()].map(([codigoCuenta, debe]) => ({ codigoCuenta, debe })), { codigoCuenta: CUENTA.VENTAS, haber: total }],
+        usuarioId: null,
+        lineas: [...lineasTienda, { cuenta: CUENTA_TIENDA.VENTAS, haber: total }],
       });
     }
     const costo = redondear(lineas.reduce((a, x) => a + (x.costo ? Number(x.costo) * x.l.cantidad : 0), 0));
@@ -522,7 +541,10 @@ export class PosService {
           permitirNegativo: true,
         });
       }
-      if (!venta.esPrueba) await this.contabilidad.reversarPorOrigenEnTransaccion(manager, REFERENCIA, venta.id, motivo, `Anulación de venta POS ${numeroTexto(venta.ubicacion.codigo, venta.numero)} — ${motivo.trim()}`);
+      if (!venta.esPrueba) {
+        await this.contabilidad.reversarPorOrigenEnTransaccion(manager, REFERENCIA, venta.id, motivo, `Anulación de venta POS ${numeroTexto(venta.ubicacion.codigo, venta.numero)} — ${motivo.trim()}`);
+        await this.libro.reversarEnTransaccion(manager, REFERENCIA, venta.id, motivo);
+      }
       await manager.update(PosVenta, venta.id, { estado: ESTADO_POS_VENTA.ANULADA, motivoAnulacion: motivo.trim().slice(0, 200), anuladaEn: new Date(), anuladaPorId: usuarioId });
     });
     if (previa) await this.actividad.registrarPanel({ ubicacionId: previa.ubicacionId, usuarioId, tipo: 'venta_anulada', detalle: `Tiquete ${numeroTexto(previa.ubicacion.codigo, previa.numero)} por ${Number(previa.total).toFixed(2)} anulado: ${motivo.trim()}` });

@@ -13,7 +13,7 @@ import { useAuthStore } from '../../stores/auth.js';
 import { api, ApiError } from '../../lib/api.js';
 import { formatearColones, formatearFechaHora } from '../../lib/format.js';
 import {
-  abrirCaja, alertasLocales, buscar, buscarExacto, cambiarTienda, esVendible, cerrarCaja, cobrar, descargarCatalogo, detenerPos, efectivoEsperado, elegirTienda,
+  abrirCaja, alertasLocales, buscar, buscarExacto, cambiarTienda, esVendible, cerrarCaja, cobrar, descargarCatalogo, detenerPos, efectivoEsperado, elegirTienda, movimientosDeCaja, registrarMovimiento,
   BILLETES, MONEDAS, OTROS_MEDIOS, guardarDosCopiasTarjeta, guardarImprimirAuto, redondearTotal, iniciarPos, minimoDe, ajustesPorEnviar, ajustesRechazados, desdeUltimoRespaldo, guardarConteo, respaldar, restaurar, reintentarAjustes, recepcionPendiente, recepcionesPorEnviar, recepcionesRechazadas, reintentarRecepciones, numeroTexto, pendientes, pos, rechazadas, reintentarRechazadas, resumenTurno, sincronizar, stockDe, sugerenciasPedido, ordenesPendientes,
 } from '../../lib/pos.js';
 import { listaEsperada, NOMBRE_LISTA, pisoRebajo, precioDeLista, PROMO_MINIMO_PARES_POR_DEFECTO } from '../../lib/precios-pos.js';
@@ -543,6 +543,54 @@ async function hacerCerrarCaja() {
   }
 }
 const turno = computed(() => resumenTurno());
+// ---- Gastos y depósitos de la gaveta (se registran con internet; descuentan del efectivo esperado)
+const formMov = ref(''); // '', 'gasto' o 'deposito'
+const CATEGORIAS_GASTO = [['5911', 'Limpieza'], ['5912', 'Servicios (agua, luz, internet)'], ['5913', 'Transporte'], ['5914', 'Papelería'], ['5915', 'Otros']];
+const movGasto = reactive({ categoria: '5912', monto: '', descripcion: '', proveedor: '', factura: '' });
+const movDeposito = reactive({ monto: '', bancoId: '', referencia: '' });
+const errorMov = ref('');
+const guardandoMov = ref(false);
+const movimientosTurno = computed(() => (pos.caja ? movimientosDeCaja(pos.caja.id).lista : []));
+function abrirMov(tipo) {
+  errorMov.value = '';
+  formMov.value = formMov.value === tipo ? '' : tipo;
+  if (tipo === 'deposito' && !movDeposito.bancoId && pos.catalogo?.bancos?.length) movDeposito.bancoId = pos.catalogo.bancos[0].id;
+}
+async function guardarGasto() {
+  errorMov.value = '';
+  const monto = Number(movGasto.monto);
+  if (!(monto > 0)) return (errorMov.value = 'Escriba cuánto se pagó.');
+  if (movGasto.descripcion.trim().length < 3) return (errorMov.value = 'Describa el gasto (por ejemplo: agua del mes).');
+  guardandoMov.value = true;
+  try {
+    await registrarMovimiento('gasto', { categoria: movGasto.categoria, monto, descripcion: movGasto.descripcion.trim(), proveedor: movGasto.proveedor.trim() || undefined, numeroFactura: movGasto.factura.trim() || undefined });
+    Object.assign(movGasto, { monto: '', descripcion: '', proveedor: '', factura: '' });
+    formMov.value = '';
+    avisar('Gasto registrado. Queda pendiente de aprobación en la oficina.');
+  } catch (err) {
+    errorMov.value = err instanceof Error ? err.message : 'No se pudo registrar el gasto.';
+  } finally {
+    guardandoMov.value = false;
+  }
+}
+async function guardarDeposito() {
+  errorMov.value = '';
+  const monto = Number(movDeposito.monto);
+  if (!(monto > 0)) return (errorMov.value = 'Escriba cuánto se lleva al banco.');
+  if (!movDeposito.bancoId) return (errorMov.value = 'Escoja a qué cuenta bancaria va el depósito.');
+  guardandoMov.value = true;
+  try {
+    const banco = pos.catalogo?.bancos?.find((b) => b.id === movDeposito.bancoId);
+    await registrarMovimiento('deposito', { monto, cuentaBancariaId: movDeposito.bancoId, referencia: movDeposito.referencia.trim() || undefined, bancoNombre: banco?.nombre });
+    Object.assign(movDeposito, { monto: '', referencia: '' });
+    formMov.value = '';
+    avisar('Depósito registrado.');
+  } catch (err) {
+    errorMov.value = err instanceof Error ? err.message : 'No se pudo registrar el depósito.';
+  } finally {
+    guardandoMov.value = false;
+  }
+}
 const ventasTurno = computed(() => [...pos.ventas].filter((v) => pos.caja && v.cajaId === pos.caja.id).reverse());
 const ETIQUETA = { efectivo: 'Efectivo', tarjeta: 'Tarjeta', sinpe: 'SINPE', transferencia: 'Transferencia' };
 
@@ -660,15 +708,15 @@ watch(
 
     <!-- Acciones principales: botones grandes con ícono y nombre -->
     <nav v-if="pos.tienda" class="grid grid-cols-2 gap-2 border-b border-slate-200 bg-white px-4 py-2 sm:grid-cols-5">
-      <button type="button" class="relative flex min-h-14 items-center justify-center gap-2 rounded-xl border-2 px-3 text-base font-bold transition" :class="pos.caja ? 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100' : 'border-blue-600 bg-blue-600 text-white shadow-sm hover:bg-blue-700'" @click="panel = 'caja'"><Wallet class="size-5" /> {{ pos.caja ? 'Cerrar caja' : 'Abrir caja' }}</button>
-      <button type="button" class="relative flex min-h-14 items-center justify-center gap-2 rounded-xl border-2 border-slate-300 bg-white px-3 text-base font-bold text-slate-800 transition hover:bg-slate-100" @click="pidiendo = true">
+      <button type="button" class="relative flex min-h-10 items-center justify-center gap-2 rounded-lg border-2 px-3 text-sm font-bold transition" :class="pos.caja ? 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100' : 'border-blue-600 bg-blue-600 text-white shadow-sm hover:bg-blue-700'" @click="panel = 'caja'"><Wallet class="size-5" /> {{ pos.caja ? 'Cerrar caja' : 'Abrir caja' }}</button>
+      <button type="button" class="relative flex min-h-10 items-center justify-center gap-2 rounded-lg border-2 border-slate-300 bg-white px-3 text-sm font-bold text-slate-800 transition hover:bg-slate-100" @click="pidiendo = true">
         <PackagePlus class="size-5" /> Pedir mercadería
         <span v-if="sugerenciasPedido.length" class="absolute -right-1.5 -top-1.5 flex min-w-6 items-center justify-center rounded-full bg-amber-500 px-1.5 text-xs font-bold text-white">{{ sugerenciasPedido.length }}</span>
         <span v-if="enCaminoTienda" class="absolute -left-1.5 -top-1.5 flex items-center gap-1 rounded-full bg-indigo-600 px-2 text-xs font-bold text-white"><Truck class="size-3" /> {{ enCaminoTienda }} en camino</span>
       </button>
-      <button type="button" class="flex min-h-14 items-center justify-center gap-2 rounded-xl border-2 border-slate-300 bg-white px-3 text-base font-bold text-slate-800 transition hover:bg-slate-100" @click="panel = 'turno'"><Receipt class="size-5" /> Ventas de hoy</button>
-      <button type="button" class="flex min-h-14 items-center justify-center gap-2 rounded-xl border-2 px-3 text-base font-bold transition" :class="alertasLocales.length ? 'border-red-400 bg-red-50 text-red-700 hover:bg-red-100' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'" @click="panel = 'alertas'"><TriangleAlert class="size-5" /> Se está acabando <span v-if="alertasLocales.length" class="rounded-full bg-red-600 px-2 text-sm text-white">{{ alertasLocales.length }}</span></button>
-      <button type="button" class="flex min-h-14 items-center justify-center gap-2 rounded-xl border-2 border-slate-300 bg-white px-3 text-base font-bold text-slate-800 transition hover:bg-slate-100" @click="panel = 'inventario'"><Boxes class="size-5" /> Inventario <span class="rounded-full bg-slate-200 px-2 text-sm text-slate-700">{{ enTienda.length }}</span></button>
+      <button type="button" class="flex min-h-10 items-center justify-center gap-2 rounded-lg border-2 border-slate-300 bg-white px-3 text-sm font-bold text-slate-800 transition hover:bg-slate-100" @click="panel = 'turno'"><Receipt class="size-5" /> Ventas de hoy</button>
+      <button type="button" class="flex min-h-10 items-center justify-center gap-2 rounded-lg border-2 px-3 text-sm font-bold transition" :class="alertasLocales.length ? 'border-red-400 bg-red-50 text-red-700 hover:bg-red-100' : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-100'" @click="panel = 'alertas'"><TriangleAlert class="size-5" /> Se está acabando <span v-if="alertasLocales.length" class="rounded-full bg-red-600 px-2 text-sm text-white">{{ alertasLocales.length }}</span></button>
+      <button type="button" class="flex min-h-10 items-center justify-center gap-2 rounded-lg border-2 border-slate-300 bg-white px-3 text-sm font-bold text-slate-800 transition hover:bg-slate-100" @click="panel = 'inventario'"><Boxes class="size-5" /> Inventario <span class="rounded-full bg-slate-200 px-2 text-sm text-slate-700">{{ enTienda.length }}</span></button>
     </nav>
 
     <p v-if="pos.catalogo?.modoPrueba" class="flex items-center justify-center gap-2 bg-amber-500 px-4 py-2 text-center text-base font-extrabold text-white"><TriangleAlert class="size-5" /> MODO DE PRUEBA: esto es una copia del inventario para practicar. Nada de lo que haga aquí es real: no genera asientos ni toca el inventario. Al terminar se borra todo.</p>
@@ -709,7 +757,7 @@ watch(
 
         <div class="relative">
           <ScanBarcode class="pointer-events-none absolute left-4 top-1/2 size-7 -translate-y-1/2 text-slate-500" />
-          <input ref="entrada" v-model="texto" type="text" autocomplete="off" :disabled="!pos.caja" :placeholder="pos.caja ? 'Escanee el producto o escriba su nombre aquí' : 'Primero abra la caja'" class="w-full rounded-2xl border-2 border-slate-300 bg-white py-4 pl-14 pr-4 text-xl outline-none focus:border-blue-500 disabled:bg-slate-100" @keydown.enter.prevent="alEnter" />
+          <input ref="entrada" v-model="texto" type="text" autocomplete="off" :disabled="!pos.caja" :placeholder="pos.caja ? 'Escanee el producto o escriba su nombre aquí' : 'Primero abra la caja'" class="w-full rounded-xl border-2 border-slate-300 bg-white py-2.5 pl-12 pr-4 text-base outline-none focus:border-blue-500 disabled:bg-slate-100" @keydown.enter.prevent="alEnter" />
         </div>
         <p v-if="aviso" class="rounded-xl bg-amber-100 px-4 py-3 text-base font-semibold text-amber-900">{{ aviso }}</p>
         <p v-if="!pos.catalogo" class="rounded-xl bg-slate-200 px-4 py-3 text-base text-slate-700">Descargando los productos de la tienda… (se necesita internet la primera vez)</p>
@@ -748,18 +796,18 @@ watch(
           <!-- Lo más vendido: tarjetas para tocar y agregar al tiquete -->
           <div v-else-if="pos.caja && masVendidos.length" class="flex flex-col gap-3">
             <div class="flex flex-wrap items-baseline justify-between gap-2">
-              <p class="text-2xl font-extrabold text-slate-900">Lo más vendido en esta tienda</p>
+              <p class="text-lg font-extrabold text-slate-900">Lo más vendido en esta tienda</p>
               <p class="text-sm text-slate-500">Toque un producto para agregarlo al tiquete</p>
             </div>
             <ul class="grid grid-cols-2 gap-3 xl:grid-cols-3">
               <li v-for="v in masVendidos" :key="v.varianteId">
-                <button type="button" class="flex h-full min-h-32 w-full flex-col justify-between gap-3 rounded-2xl border-2 border-slate-200 bg-white p-4 text-left shadow-sm hover:border-blue-500 hover:bg-blue-50" @click="agregar(v)">
+                <button type="button" class="flex h-full min-h-16 w-full flex-col justify-between gap-2 rounded-xl border-2 border-slate-200 bg-white p-3 text-left shadow-sm hover:border-blue-500 hover:bg-blue-50" @click="agregar(v)">
                   <span class="min-w-0">
-                    <span class="block truncate text-xl font-extrabold text-slate-900">{{ v.codigo }}</span>
+                    <span class="block truncate text-base font-extrabold text-slate-900">{{ v.codigo }}</span>
                     <span class="block truncate text-sm text-slate-600">{{ v.color }} · {{ v.nombre }}</span>
                   </span>
                   <span class="flex items-end justify-between gap-2">
-                    <span class="text-2xl font-extrabold text-blue-700">{{ formatearColones(v.precio) }}</span>
+                    <span class="text-lg font-extrabold text-blue-700">{{ formatearColones(v.precio) }}</span>
                     <span class="text-right text-xs leading-tight text-slate-500">{{ v.vendidos }} pares vendidos<br />En tienda: {{ stockDe(v.varianteId) }}</span>
                   </span>
                 </button>
@@ -836,9 +884,9 @@ watch(
           <li v-if="!carrito.length" class="px-4 py-10 text-center text-lg text-slate-500">Aquí aparecen los productos que escanee.</li>
         </ul>
         <div class="border-t-2 border-slate-200 p-4">
-          <p class="flex items-baseline justify-between"><span class="text-xl font-bold text-slate-600">TOTAL</span><span class="text-4xl font-extrabold text-slate-900">{{ formatearColones(total) }}</span></p>
+          <p class="flex items-baseline justify-between"><span class="text-base font-bold text-slate-600">TOTAL</span><span class="text-3xl font-extrabold text-slate-900">{{ formatearColones(total) }}</span></p>
           <p v-if="redondeoCarrito !== 0" class="text-right text-sm font-medium text-slate-500">Incluye redondeo de {{ formatearColones(redondeoCarrito) }}</p>
-          <button type="button" class="mt-3 w-full rounded-2xl py-5 text-2xl font-extrabold text-white shadow-sm transition disabled:cursor-not-allowed disabled:bg-slate-300" :class="pos.caja ? 'bg-green-600 hover:bg-green-700' : 'bg-blue-600 hover:bg-blue-700'" :disabled="!!pos.caja && !carrito.length" @click="abrirCobro">{{ !pos.caja ? 'ABRIR LA CAJA PRIMERO' : carrito.length ? `COBRAR ${formatearColones(total)}` : 'COBRAR' }}</button>
+          <button type="button" class="mt-3 w-full rounded-xl py-3.5 text-lg font-extrabold text-white shadow-sm transition disabled:cursor-not-allowed disabled:bg-slate-300" :class="pos.caja ? 'bg-green-600 hover:bg-green-700' : 'bg-blue-600 hover:bg-blue-700'" :disabled="!!pos.caja && !carrito.length" @click="abrirCobro">{{ !pos.caja ? 'ABRIR LA CAJA PRIMERO' : carrito.length ? `COBRAR ${formatearColones(total)}` : 'COBRAR' }}</button>
           <p class="mt-1 text-center text-xs text-slate-500">Atajos: F2 buscar · F12 cobrar</p>
         </div>
       </aside>
@@ -941,10 +989,57 @@ watch(
               <p v-for="(m, k) in turno.porMedio" :key="k" class="text-base text-slate-600">{{ ETIQUETA[k] ?? k }}: {{ formatearColones(m) }}</p>
             </div>
             <ol class="list-decimal space-y-1 rounded-2xl bg-blue-600 p-4 pl-9 text-lg text-white"><li>Abra la gaveta y <b>cuente TODO el efectivo</b> que hay (incluya el que tenía al empezar).</li><li>Escriba cuántos billetes y monedas hay de cada uno.</li><li>Toque <b>CERRAR CAJA</b>. El sistema compara con lo que debe haber.</li></ol>
+            <div class="mt-4 flex flex-wrap gap-2">
+              <button type="button" class="min-h-10 rounded-lg border-2 border-slate-300 px-3 text-sm font-bold text-slate-800 hover:bg-slate-100" :class="formMov === 'gasto' ? '!border-blue-600 !text-blue-700' : ''" @click="abrirMov('gasto')">Registrar gasto</button>
+              <button type="button" class="min-h-10 rounded-lg border-2 border-slate-300 px-3 text-sm font-bold text-slate-800 hover:bg-slate-100" :class="formMov === 'deposito' ? '!border-blue-600 !text-blue-700' : ''" @click="abrirMov('deposito')">Depósito al banco</button>
+            </div>
+            <form v-if="formMov === 'gasto'" class="mt-3 grid gap-2 rounded-xl border border-slate-200 p-3 text-sm" @submit.prevent="guardarGasto">
+              <label class="flex flex-col font-semibold text-slate-700">Tipo de gasto
+                <select v-model="movGasto.categoria" class="input mt-1 !min-h-10 text-sm">
+                  <option v-for="c in CATEGORIAS_GASTO" :key="c[0]" :value="c[0]">{{ c[1] }}</option>
+                </select>
+              </label>
+              <label class="flex flex-col font-semibold text-slate-700">Monto
+                <input v-model="movGasto.monto" type="number" min="0" step="1" class="input mt-1 !min-h-10 text-sm" placeholder="₡" />
+              </label>
+              <label class="flex flex-col font-semibold text-slate-700">Descripción
+                <input v-model="movGasto.descripcion" type="text" maxlength="200" class="input mt-1 !min-h-10 text-sm" placeholder="Por ejemplo: agua del mes" />
+              </label>
+              <div class="grid grid-cols-2 gap-2">
+                <label class="flex flex-col font-semibold text-slate-700">Proveedor (opcional)<input v-model="movGasto.proveedor" type="text" maxlength="120" class="input mt-1 !min-h-10 text-sm" /></label>
+                <label class="flex flex-col font-semibold text-slate-700">Factura (opcional)<input v-model="movGasto.factura" type="text" maxlength="60" class="input mt-1 !min-h-10 text-sm" /></label>
+              </div>
+              <button type="submit" class="min-h-10 rounded-lg bg-slate-800 px-3 text-sm font-bold text-white hover:bg-slate-900 disabled:bg-slate-300" :disabled="guardandoMov || !pos.enLinea">{{ guardandoMov ? 'Guardando…' : 'Guardar gasto' }}</button>
+            </form>
+            <form v-if="formMov === 'deposito'" class="mt-3 grid gap-2 rounded-xl border border-slate-200 p-3 text-sm" @submit.prevent="guardarDeposito">
+              <label class="flex flex-col font-semibold text-slate-700">Monto que se lleva al banco
+                <input v-model="movDeposito.monto" type="number" min="0" step="1" class="input mt-1 !min-h-10 text-sm" placeholder="₡" />
+              </label>
+              <label class="flex flex-col font-semibold text-slate-700">Cuenta bancaria
+                <select v-model="movDeposito.bancoId" class="input mt-1 !min-h-10 text-sm">
+                  <option v-for="b in pos.catalogo?.bancos ?? []" :key="b.id" :value="b.id">{{ b.nombre }}</option>
+                </select>
+              </label>
+              <label class="flex flex-col font-semibold text-slate-700">Boleta o referencia (opcional)<input v-model="movDeposito.referencia" type="text" maxlength="80" class="input mt-1 !min-h-10 text-sm" /></label>
+              <button type="submit" class="min-h-10 rounded-lg bg-slate-800 px-3 text-sm font-bold text-white hover:bg-slate-900 disabled:bg-slate-300" :disabled="guardandoMov || !pos.enLinea">{{ guardandoMov ? 'Guardando…' : 'Guardar depósito' }}</button>
+            </form>
+            <p v-if="errorMov" class="mt-2 rounded-lg bg-red-100 px-3 py-2 text-sm font-semibold text-red-700">{{ errorMov }}</p>
+            <p v-if="!pos.enLinea" class="mt-2 text-sm text-amber-700">Sin internet: los gastos y depósitos se registran cuando vuelva la conexión.</p>
+            <div v-if="movimientosTurno.length" class="mt-3 rounded-xl border border-slate-200 p-3 text-sm">
+              <p class="font-bold text-slate-700">Gastos y depósitos de este turno</p>
+              <ul class="mt-1 divide-y divide-slate-100">
+                <li v-for="m in movimientosTurno" :key="m.id ?? m.registrado" class="flex justify-between py-1">
+                  <span>{{ m.tipo === 'gasto' ? 'Gasto' : 'Depósito a' }} {{ m.tipo === 'gasto' ? m.descripcion : (m.banco ?? 'banco') }}<span v-if="m.tipo === 'gasto' && m.estado !== 'aprobado'" class="ml-1 text-xs text-slate-500">(pendiente)</span></span>
+                  <span class="tabular-nums">{{ formatearColones(m.monto) }}</span>
+                </li>
+              </ul>
+            </div>
             <div class="mt-4 rounded-2xl border-2 border-slate-300 bg-white p-4 text-lg">
               <p class="text-base font-bold text-slate-700">Debe haber en la gaveta</p>
               <p class="flex justify-between"><span>Fondo con que se abrió la caja</span><span class="tabular-nums">{{ formatearColones(pos.caja.fondoInicial) }}</span></p>
               <p class="flex justify-between"><span>+ Ventas cobradas en efectivo</span><span class="tabular-nums">{{ formatearColones(turno.porMedio.efectivo ?? 0) }}</span></p>
+              <p v-if="turno.gastos" class="flex justify-between"><span>− Gastos pagados de la gaveta</span><span class="tabular-nums">{{ formatearColones(turno.gastos) }}</span></p>
+              <p v-if="turno.depositos" class="flex justify-between"><span>− Depósitos al banco</span><span class="tabular-nums">{{ formatearColones(turno.depositos) }}</span></p>
               <p class="mt-1 flex justify-between border-t border-slate-200 pt-1 font-extrabold"><span>= Efectivo esperado</span><span class="tabular-nums">{{ formatearColones(efectivoEsperado()) }}</span></p>
               <p class="mt-3 flex justify-between text-base text-slate-600"><span>Contado hasta ahora</span><span class="tabular-nums">{{ formatearColones(totalConteo) }}</span></p>
               <p class="flex justify-between text-lg font-extrabold" :class="!hayConteo ? 'text-slate-400' : totalConteo - efectivoEsperado() === 0 ? 'text-green-700' : totalConteo < efectivoEsperado() ? 'text-red-600' : 'text-amber-600'">

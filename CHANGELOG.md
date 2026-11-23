@@ -7,6 +7,15 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.32.0 — 23 nov 2026 — Libro propio de cada tienda: gastos, ingresos, depósitos y cierre con diferencias
+- **Libro de la tienda.** Cada tienda lleva su propio libro con sus cuentas (caja, cobros con tarjeta, SINPE y transferencia, depósitos, ventas, sobrantes, faltantes y gastos por categoría). Cada asiento de la tienda se graba junto con su asiento en el libro de la empresa, en la misma operación, y se consolida sola. Anular una venta revierte también su asiento en la tienda.
+- **Gastos de la tienda.** El encargado los registra desde la caja (con internet y la caja abierta): categoría, monto, descripción y, si hay, proveedor y factura. Quedan pendientes hasta que administración los apruebe o rechace con motivo. Al aprobarse generan asiento. Mientras no estén rechazados, descuentan del efectivo esperado.
+- **Depósitos.** Desde la caja se lleva efectivo a una cuenta bancaria, con boleta o referencia, y genera su asiento.
+- **Cierre de caja.** El efectivo esperado es fondo + ventas en efectivo − gastos − depósitos del turno. El faltante se contabiliza en 5440 y el sobrante en 4200, en el libro de la tienda y en el de la empresa. Una caja de prueba no toca los libros.
+- **Panel → Tienda → Libro de tienda:** gastos (con aprobar y rechazar), ingresos por día y medio de pago, depósitos, libro con saldos por cuenta, y verificación de que cada asiento de la tienda llegó al libro de la empresa. Todas las secciones se pueden descargar en CSV.
+- **Caja:** pantalla más compacta (botones de 40 px, búsqueda y COBRAR más bajos).
+- **Reglas:** con el modo de prueba encendido no se registran gastos ni depósitos. El libro de la tienda empieza con el despliegue; las ventas anteriores no entran.
+
 ## 1.31.1 — 23 nov 2026 — Informe de ventas de la caja con rango de fechas
 - **Informe de ventas en la caja (Ventas de hoy):** ahora se puede escoger el rango con dos fechas, Desde y Hasta. Los botones Hoy, 7 días, 30 días y Todo lo guardado solo llenan esas fechas. Si «Desde» es posterior a «Hasta», se avisa y el informe queda vacío. Funciona sin internet.
 - El CSV trae también el **cliente**, la **cédula** y la **lista de precio** de cada línea, igual que el informe del panel. El nombre del archivo indica el rango.

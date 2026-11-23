@@ -28,6 +28,10 @@ const ETIQUETA_ORIGEN: Record<string, string> = {
   cierre_fiscal_impuesto: 'Impuesto de renta',
   manual: 'Manual',
   reversa: 'Reversa',
+  pos_venta: 'Venta de tienda',
+  pos_gasto: 'Gasto de tienda',
+  pos_deposito: 'Depósito de tienda',
+  pos_caja: 'Cierre de caja de tienda',
 };
 export const etiquetaOrigen = (o: string | null) => (o ? (ETIQUETA_ORIGEN[o] ?? o) : '');
 

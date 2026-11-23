@@ -3,6 +3,7 @@ import { api, ApiError, getToken } from './api.js';
 import { dbAll, dbDelete, dbGet, dbPut } from './posDb.js';
 import { descargarRespaldo, hacerCuantoDesdeRespaldo, restaurarRespaldo } from './respaldo.js';
 import { actividadPorEnviar, quitarActividad, registrarActividad } from './actividad.js';
+import { formatearColones } from './format.js';
 
 // Lógica del punto de venta. Todo lo que el cajero hace se guarda primero en esta computadora (IndexedDB) y se
 // envía al servidor cuando hay internet; reenviar nunca duplica porque cada venta lleva su propio id.
@@ -27,6 +28,7 @@ export const pos = reactive({
   ultimoSync: null,
   avisoSync: '',
   imprimirAuto: true,
+  movimientosCaja: [], // gastos y depósitos registrados desde esta terminal (descuentan del efectivo esperado)
   dosCopiasTarjeta: true,
 });
 
@@ -113,7 +115,7 @@ export const alertasLocales = computed(() =>
 // ---------------------------------------------------------------- Inicio
 
 async function cargarLocal() {
-  const [tienda, catalogo, stock, ultimo, imprimir, dosCopias, ventas, cajas, ordenes, recientes, ultimaOrden] = await Promise.all([
+  const [tienda, catalogo, stock, ultimo, imprimir, dosCopias, ventas, cajas, ordenes, recientes, ultimaOrden, movimientos] = await Promise.all([
     dbGet('kv', 'tienda'),
     dbGet('kv', 'catalogo'),
     dbGet('kv', 'stockServidor'),
@@ -125,6 +127,7 @@ async function cargarLocal() {
     dbAll('ordenes'),
     dbGet('kv', 'ordenesRecientes'),
     dbGet('kv', 'ultimoNumeroOrden'),
+    dbGet('kv', 'movimientosCaja'),
   ]);
   pos.tienda = tienda ?? null;
   pos.catalogo = catalogo ?? null;
@@ -137,6 +140,7 @@ async function cargarLocal() {
   pos.ordenes = ordenes.sort((a, b) => a.numero - b.numero);
   pos.ordenesRecientes = recientes ?? [];
   pos.ultimoNumeroOrden = ultimaOrden ?? 0;
+  pos.movimientosCaja = movimientos ?? [];
   pos.recepciones = (await dbGet('kv', 'recepciones')) ?? [];
   pos.ajustes = (await dbGet('kv', 'ajustes')) ?? [];
   pos.caja = cajaAbiertaDe(pos.tienda?.id);
@@ -286,13 +290,39 @@ export async function abrirCaja(fondoInicial, cajero) {
   void sincronizar();
 }
 
-// Efectivo que debería haber en la gaveta: fondo + efectivo de las ventas vigentes del turno.
+// Efectivo que debería haber en la gaveta: fondo + efectivo de las ventas vigentes del turno − gastos − depósitos del turno.
 export function efectivoEsperado(caja = pos.caja) {
   if (!caja) return 0;
   const efectivo = pos.ventas
     .filter((v) => v.cajaId === caja.id && !v.anulada && !v.esPrueba)
     .reduce((a, v) => a + v.pagos.filter((p) => p.medio === 'efectivo').reduce((s, p) => s + p.monto, 0), 0);
-  return redondear(caja.fondoInicial + efectivo);
+  const { gastos, depositos } = movimientosDeCaja(caja.id);
+  return redondear(caja.fondoInicial + efectivo - gastos - depositos);
+}
+
+// Gastos (que no se rechazaron) y depósitos registrados en la caja.
+export function movimientosDeCaja(cajaId) {
+  const del = pos.movimientosCaja.filter((m) => m.cajaId === cajaId);
+  return {
+    gastos: redondear(del.filter((m) => m.tipo === 'gasto').reduce((a, m) => a + m.monto, 0)),
+    depositos: redondear(del.filter((m) => m.tipo === 'deposito').reduce((a, m) => a + m.monto, 0)),
+    lista: del,
+  };
+}
+
+// Registra un gasto o un depósito en el servidor (necesita internet) y lo recuerda en la terminal para el cierre.
+export async function registrarMovimiento(tipo, datos) {
+  if (!pos.caja) throw new Error('Abra la caja antes de registrar un gasto o un depósito.');
+  if (!navigator.onLine || !pos.enLinea) throw new Error('Gastos y depósitos se registran con internet. Espere a que vuelva la conexión.');
+  const ruta = tipo === 'gasto' ? '/pos/tienda/gastos' : '/pos/tienda/depositos';
+  // Solo viaja lo que pide el servidor; los datos que solo sirven en la terminal (nombre del banco) se quedan aquí.
+  const { bancoNombre, ...envio } = datos;
+  const r = await api.post(ruta, { ubicacionId: pos.tienda.id, ...envio });
+  const movimiento = { id: r.id, tipo, cajaId: pos.caja.id, monto: Number(r.monto), descripcion: datos.descripcion ?? '', categoria: r.categoria ?? null, banco: bancoNombre ?? null, referencia: datos.referencia ?? null, estado: r.estado ?? 'aprobado', registrado: r.creadoEn ?? new Date().toISOString() };
+  pos.movimientosCaja = [...pos.movimientosCaja, movimiento];
+  await dbPut('kv', JSON.parse(JSON.stringify(pos.movimientosCaja)), 'movimientosCaja');
+  void registrarActividad(`${tipo}_registrado`, `${tipo === 'gasto' ? 'Gasto' : 'Depósito'} de ${formatearColones(movimiento.monto)}${movimiento.descripcion ? `: ${movimiento.descripcion}` : ''}`);
+  return movimiento;
 }
 
 // Billetes y monedas de colones, en el orden en que se cuentan.
@@ -324,7 +354,8 @@ export function resumenTurno(caja = pos.caja) {
   const ventas = pos.ventas.filter((v) => caja && v.cajaId === caja.id && !v.anulada && !v.esPrueba);
   const porMedio = {};
   for (const v of ventas) for (const p of v.pagos) porMedio[p.medio] = redondear((porMedio[p.medio] ?? 0) + p.monto);
-  return { ventas: ventas.length, total: redondear(ventas.reduce((a, v) => a + v.total, 0)), porMedio };
+  const mov = caja ? movimientosDeCaja(caja.id) : { gastos: 0, depositos: 0 };
+  return { ventas: ventas.length, total: redondear(ventas.reduce((a, v) => a + v.total, 0)), porMedio, gastos: mov.gastos, depositos: mov.depositos };
 }
 
 // ---------------------------------------------------------------- Cobrar
