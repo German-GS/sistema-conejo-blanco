@@ -13,7 +13,7 @@ import { useAuthStore } from '../../stores/auth.js';
 import { api, ApiError } from '../../lib/api.js';
 import { formatearColones, formatearFechaHora } from '../../lib/format.js';
 import {
-  abrirCaja, alertasLocales, buscar, buscarExacto, cambiarTienda, esVendible, cerrarCaja, cobrar, descargarCatalogo, detenerPos, efectivoEsperado, elegirTienda, movimientosDeCaja, registrarMovimiento,
+  abrirCaja, alertasLocales, buscar, buscarExacto, cambiarTienda, esVendible, cerrarCaja, cobrar, descargarCatalogo, detenerPos, efectivoEsperado, elegirTienda, movimientosDeCaja, registrarMovimiento, registrarClienteCaja,
   BILLETES, MONEDAS, OTROS_MEDIOS, guardarDosCopiasTarjeta, guardarImprimirAuto, redondearTotal, iniciarPos, minimoDe, ajustesPorEnviar, ajustesRechazados, desdeUltimoRespaldo, guardarConteo, respaldar, restaurar, reintentarAjustes, recepcionPendiente, recepcionesPorEnviar, recepcionesRechazadas, reintentarRecepciones, numeroTexto, pendientes, pos, rechazadas, reintentarRechazadas, resumenTurno, sincronizar, stockDe, sugerenciasPedido, ordenesPendientes,
 } from '../../lib/pos.js';
 import { listaEsperada, NOMBRE_LISTA, pisoRebajo, precioDeLista, PROMO_MINIMO_PARES_POR_DEFECTO } from '../../lib/precios-pos.js';
@@ -291,6 +291,34 @@ function recalcular() {
       const precio = precioDeLista(datosPrecio(l), lista, mayorista);
       if (l.precio !== precio) l.precio = precio;
     }
+  }
+}
+// ---- Registrar un cliente nuevo desde la caja (sobre todo mayoristas)
+const formCliente = ref(false);
+const nuevoCliente = reactive({ nombre: '', tipoIdentificacion: '01', cedula: '', telefono: '', email: '', esMayorista: true });
+const errorCliente = ref('');
+const guardandoCliente = ref(false);
+function abrirFormCliente() {
+  errorCliente.value = '';
+  Object.assign(nuevoCliente, { nombre: buscarCliente.value.trim(), cedula: /^\d[\d-]*$/.test(buscarCliente.value.trim()) ? buscarCliente.value.trim() : '' });
+  formCliente.value = true;
+}
+async function guardarCliente() {
+  errorCliente.value = '';
+  if (nuevoCliente.nombre.trim().length < 2) return (errorCliente.value = 'Escriba el nombre del cliente.');
+  if (nuevoCliente.cedula.trim().length < 4) return (errorCliente.value = 'Escriba la cédula (al menos 4 caracteres).');
+  if (nuevoCliente.telefono.trim().length < 4) return (errorCliente.value = 'Escriba el teléfono.');
+  if (!/^\S+@\S+\.\S+$/.test(nuevoCliente.email.trim())) return (errorCliente.value = 'Escriba un correo válido (lo pide la factura electrónica).');
+  guardandoCliente.value = true;
+  try {
+    const c = await registrarClienteCaja({ ...nuevoCliente, nombre: nuevoCliente.nombre.trim(), cedula: nuevoCliente.cedula.trim(), telefono: nuevoCliente.telefono.trim(), email: nuevoCliente.email.trim() });
+    formCliente.value = false;
+    elegirCliente({ id: c.id, nombre: c.nombre, cedula: c.cedula, esMayorista: c.esMayorista });
+    avisar(`Cliente registrado: ${c.nombre}.`);
+  } catch (err) {
+    errorCliente.value = err instanceof Error ? err.message : 'No se pudo registrar el cliente.';
+  } finally {
+    guardandoCliente.value = false;
   }
 }
 function elegirCliente(c) {
@@ -743,7 +771,7 @@ watch(
     </main>
 
     <!-- Pantalla de venta -->
-    <main v-else-if="pos.listo" class="grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+    <main v-else-if="pos.listo" class="grid min-h-0 flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_minmax(24rem,42%)] xl:grid-cols-[minmax(0,1fr)_minmax(28rem,46%)]">
       <section class="flex min-h-0 flex-col gap-3">
         <!-- Avisos: lo que hay que hacer ahora -->
         <div v-if="avisos.length" class="flex max-h-[38%] flex-col gap-2 overflow-y-auto">
@@ -851,8 +879,29 @@ watch(
                 </button>
               </li>
             </ul>
-            <p v-else-if="buscarCliente.trim()" class="mt-2 text-sm text-slate-500">No aparece ese cliente. Pida a administración que lo registre.</p>
-            <p v-else class="mt-1 text-xs text-slate-500">Sin cliente: venta general.</p>
+            <p v-else-if="buscarCliente.trim() && !formCliente" class="mt-2 text-sm text-slate-500">No aparece ese cliente.</p>
+            <p v-else-if="!formCliente" class="mt-1 text-xs text-slate-500">Sin cliente: venta general.</p>
+            <button v-if="!formCliente" type="button" class="mt-2 min-h-9 w-full rounded-lg border border-dashed border-slate-400 px-3 text-sm font-semibold text-blue-700 hover:bg-blue-50" @click="abrirFormCliente">+ Registrar cliente nuevo</button>
+            <form v-if="formCliente" class="mt-2 grid grid-cols-2 gap-2 rounded-xl border border-slate-200 p-3 text-sm" @submit.prevent="guardarCliente">
+              <p class="col-span-2 font-bold text-slate-800">Cliente nuevo</p>
+              <label class="col-span-2 flex flex-col font-semibold text-slate-700">Nombre<input v-model="nuevoCliente.nombre" type="text" maxlength="160" class="input mt-1 !min-h-10 text-sm" /></label>
+              <label class="flex flex-col font-semibold text-slate-700">Tipo de identificación
+                <select v-model="nuevoCliente.tipoIdentificacion" class="input mt-1 !min-h-10 text-sm">
+                  <option value="01">Cédula física</option>
+                  <option value="02">Cédula jurídica</option>
+                  <option value="03">DIMEX</option>
+                  <option value="04">NITE</option>
+                </select>
+              </label>
+              <label class="flex flex-col font-semibold text-slate-700">Cédula<input v-model="nuevoCliente.cedula" type="text" maxlength="40" class="input mt-1 !min-h-10 text-sm" /></label>
+              <label class="flex flex-col font-semibold text-slate-700">Teléfono<input v-model="nuevoCliente.telefono" type="text" maxlength="40" class="input mt-1 !min-h-10 text-sm" /></label>
+              <label class="flex flex-col font-semibold text-slate-700">Correo<input v-model="nuevoCliente.email" type="email" maxlength="160" class="input mt-1 !min-h-10 text-sm" /></label>
+              <label class="col-span-2 flex items-center gap-2 font-semibold text-slate-700"><input v-model="nuevoCliente.esMayorista" type="checkbox" class="size-4" /> Cliente mayorista (precio 3 a cualquier cantidad)</label>
+              <p v-if="errorCliente" class="col-span-2 rounded-lg bg-red-100 px-3 py-2 font-semibold text-red-700">{{ errorCliente }}</p>
+              <button type="button" class="min-h-10 rounded-lg border-2 border-slate-300 px-3 font-bold text-slate-700 hover:bg-slate-100" @click="formCliente = false">Cancelar</button>
+              <button type="submit" class="min-h-10 rounded-lg bg-slate-800 px-3 font-bold text-white hover:bg-slate-900 disabled:bg-slate-300" :disabled="guardandoCliente || !pos.enLinea">{{ guardandoCliente ? 'Guardando…' : 'Registrar y usar' }}</button>
+              <p v-if="!pos.enLinea" class="col-span-2 text-xs text-amber-700">Sin internet no se pueden registrar clientes.</p>
+            </form>
           </div>
         </div>
         <ul class="min-h-0 flex-1 divide-y divide-slate-100 overflow-y-auto">

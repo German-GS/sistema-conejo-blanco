@@ -310,6 +310,17 @@ export function movimientosDeCaja(cajaId) {
   };
 }
 
+// Registra un cliente desde la caja (necesita internet) y lo deja en la lista de la terminal al instante.
+export async function registrarClienteCaja(datos) {
+  if (!navigator.onLine || !pos.enLinea) throw new Error('Para registrar un cliente necesita internet. Espere a que vuelva la conexión.');
+  const c = await api.post('/pos/clientes', datos);
+  if (pos.catalogo) {
+    pos.catalogo.clientes = [...(pos.catalogo.clientes ?? []), { id: c.id, nombre: c.nombre, cedula: c.cedula, esMayorista: c.esMayorista }].sort((a, b) => a.nombre.localeCompare(b.nombre));
+    await dbPut('kv', JSON.parse(JSON.stringify(pos.catalogo)), 'catalogo');
+  }
+  return c;
+}
+
 // Registra un gasto o un depósito en el servidor (necesita internet) y lo recuerda en la terminal para el cierre.
 export async function registrarMovimiento(tipo, datos) {
   if (!pos.caja) throw new Error('Abra la caja antes de registrar un gasto o un depósito.');

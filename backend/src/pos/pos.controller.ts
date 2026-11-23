@@ -15,7 +15,7 @@ import { PruebasPosService } from './pruebas-pos.service.js';
 import { PerfilesTiendaService } from './perfiles-tienda.service.js';
 import { Req } from '@nestjs/common';
 import type { Request } from 'express';
-import { ActualizarPerfilTiendaDto, ActualizarPosConfigDto, AnularPosVentaDto, EstadoOrdenDto, NotaOrdenDto, RecibirTiendaDto, RevisarOrdenDto, SincronizarPosDto } from './dto/pos.dto.js';
+import { RegistrarClientePosDto, ActualizarPerfilTiendaDto, ActualizarPosConfigDto, AnularPosVentaDto, EstadoOrdenDto, NotaOrdenDto, RecibirTiendaDto, RevisarOrdenDto, SincronizarPosDto } from './dto/pos.dto.js';
 
 @Modulo('pos')
 @Controller('pos')
@@ -42,6 +42,14 @@ export class PosController {
   @RequireRole(Rol.ENCARGADO_TIENDA, Rol.ADMINISTRACION)
   catalogo(@Param('ubicacionId', ParseUUIDPipe) ubicacionId: string, @CurrentUser() usuario: UsuarioAutenticado) {
     return this.pos.catalogo(usuario, ubicacionId);
+  }
+
+  // Alta de cliente desde la caja (sobre todo mayoristas). Quien vende puede registrarlo; el módulo de clientes lo sigue viendo igual.
+  @Post('clientes')
+  @UseGuards(RolesGuard)
+  @RequireRole(Rol.ENCARGADO_TIENDA, Rol.ADMINISTRACION)
+  registrarCliente(@Body() dto: RegistrarClientePosDto) {
+    return this.pos.registrarCliente(dto);
   }
 
   @Post('sincronizar')

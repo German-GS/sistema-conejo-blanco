@@ -2,6 +2,7 @@ import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { MEDIOS_POS } from '../pos-pago.entity.js';
 import { LISTAS_PRECIO } from '../precios-pos.js';
+import { TipoIdentificacion } from '../../common/enums/tipo-identificacion.enum.js';
 
 export class PosLineaDto {
   @IsUUID()
@@ -427,4 +428,33 @@ export class ActualizarPosConfigDto {
   @IsOptional()
   @IsIn([1, 5, 10])
   redondeoColones?: number;
+}
+
+// Cliente que se registra desde la caja (sobre todo clientes al por mayor). Las mismas reglas que el módulo de clientes.
+export class RegistrarClientePosDto {
+  @IsString()
+  @MinLength(2)
+  @MaxLength(160)
+  nombre: string;
+
+  @IsIn([TipoIdentificacion.FISICA, TipoIdentificacion.JURIDICA, TipoIdentificacion.DIMEX, TipoIdentificacion.NITE])
+  tipoIdentificacion: string;
+
+  @IsString()
+  @MinLength(4, { message: 'La cédula debe tener al menos 4 caracteres.' })
+  @MaxLength(40)
+  cedula: string;
+
+  @IsString()
+  @MinLength(4, { message: 'El teléfono debe tener al menos 4 caracteres.' })
+  @MaxLength(40)
+  telefono: string;
+
+  @IsString()
+  @MaxLength(160)
+  email: string;
+
+  @IsOptional()
+  @IsBoolean()
+  esMayorista?: boolean;
 }

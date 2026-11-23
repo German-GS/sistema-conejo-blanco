@@ -7,6 +7,10 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.32.1 — 23 nov 2026 — Registrar clientes desde la caja y tiquete más amplio
+- **Registrar clientes desde la caja.** En el tiquete, debajo del buscador de cliente, hay un botón «+ Registrar cliente nuevo». Pide nombre, tipo de identificación, cédula, teléfono y correo, y tiene marcada la casilla «Cliente mayorista» por defecto. Al guardar, el cliente queda seleccionado en el tiquete y aparece en la lista de la terminal. Si la cédula ya existe, no se duplica: se avisa para buscarlo. Requiere internet.
+- **Tiquete más amplio.** La columna de la factura ocupa más pantalla (hacia la izquierda), con un mínimo para que la zona de productos no quede angosta.
+
 ## 1.32.0 — 23 nov 2026 — Libro propio de cada tienda: gastos, ingresos, depósitos y cierre con diferencias
 - **Libro de la tienda.** Cada tienda lleva su propio libro con sus cuentas (caja, cobros con tarjeta, SINPE y transferencia, depósitos, ventas, sobrantes, faltantes y gastos por categoría). Cada asiento de la tienda se graba junto con su asiento en el libro de la empresa, en la misma operación, y se consolida sola. Anular una venta revierte también su asiento en la tienda.
 - **Gastos de la tienda.** El encargado los registra desde la caja (con internet y la caja abierta): categoría, monto, descripción y, si hay, proveedor y factura. Quedan pendientes hasta que administración los apruebe o rechace con motivo. Al aprobarse generan asiento. Mientras no estén rechazados, descuentan del efectivo esperado.

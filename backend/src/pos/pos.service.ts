@@ -22,6 +22,8 @@ import { OrdenesTiendaService, type ResultadoOrdenSync } from './ordenes-tienda.
 import { AjustesTiendaService } from './ajustes-tienda.service.js';
 import { PerfilesTiendaService } from './perfiles-tienda.service.js';
 import { EspejoPruebaService } from './espejo-prueba.service.js';
+import { ClientesService } from '../clientes/clientes.service.js';
+import type { RegistrarClientePosDto } from './dto/pos.dto.js';
 import { LibroTiendaService } from './libro-tienda/libro-tienda.service.js';
 import { CUENTA_TIENDA, type LineaTienda } from './libro-tienda/cuentas-tienda.js';
 import { ActividadTiendaService } from '../actividad-tienda/actividad-tienda.service.js';
@@ -71,6 +73,7 @@ export class PosService {
     private readonly espejo: EspejoPruebaService,
     private readonly actividad: ActividadTiendaService,
     private readonly libro: LibroTiendaService,
+    private readonly clientes: ClientesService,
     @InjectRepository(PosVenta) private readonly ventaRepo: Repository<PosVenta>,
     @InjectRepository(PosCaja) private readonly cajaRepo: Repository<PosCaja>,
     @InjectRepository(PosConfiguracion) private readonly configRepo: Repository<PosConfiguracion>,
@@ -92,6 +95,23 @@ export class PosService {
     if (usuario.rol !== Rol.ENCARGADO_TIENDA) return todas;
     const u = await this.usuarioRepo.findOne({ where: { id: usuario.id }, select: { id: true, ubicacionId: true } });
     return todas.filter((t) => t.id === u?.ubicacionId);
+  }
+
+  // Alta de un cliente desde la caja. Si la cédula ya existe, se pide buscarlo en vez de duplicarlo.
+  async registrarCliente(dto: RegistrarClientePosDto) {
+    const cedula = dto.cedula.trim();
+    if (await this.dataSource.query('SELECT 1 FROM clientes WHERE cedula = $1 LIMIT 1', [cedula]).then((r: unknown[]) => r.length > 0)) {
+      throw new BadRequestException('Ya hay un cliente con esa cédula: búsquelo en la lista en vez de registrarlo otra vez.');
+    }
+    const c = await this.clientes.crear({
+      nombre: dto.nombre.trim(),
+      tipoIdentificacion: dto.tipoIdentificacion as never,
+      cedula,
+      telefono: dto.telefono.trim(),
+      email: dto.email.trim(),
+    });
+    if (dto.esMayorista) await this.dataSource.query('UPDATE clientes SET es_mayorista = true WHERE id = $1', [c.id]);
+    return { id: c.id, nombre: c.nombre, cedula: c.cedula, esMayorista: Boolean(dto.esMayorista) };
   }
 
   private async tiendaOFallar(id: string): Promise<Ubicacion> {
