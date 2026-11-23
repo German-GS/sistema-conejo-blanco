@@ -64,14 +64,31 @@ function irAPrecios() {
 }
 
 // ---- Informes en CSV (se arman con lo guardado en esta computadora, así que funcionan sin internet)
-const informePeriodo = ref('hoy');
-const PERIODOS = [['hoy', 'Hoy'], ['7', 'Últimos 7 días'], ['30', 'Últimos 30 días'], ['todo', 'Todo lo guardado']];
 const ZONA_CR = 'America/Costa_Rica';
 const diaCR = (d) => new Date(d).toLocaleDateString('en-CA', { timeZone: ZONA_CR });
 const horaCR = (d) => new Date(d).toLocaleTimeString('es-CR', { timeZone: ZONA_CR, hour: '2-digit', minute: '2-digit', hour12: false });
+// Rango de fechas (AAAA-MM-DD, día de Costa Rica). Vacío = sin límite. Los botones rápidos solo llenan estos dos campos.
+const informeDesde = ref(diaCR(Date.now()));
+const informeHasta = ref(diaCR(Date.now()));
+const PERIODOS = [['hoy', 'Hoy'], ['7', 'Últimos 7 días'], ['30', 'Últimos 30 días'], ['todo', 'Todo lo guardado']];
+function elegirPeriodo(p) {
+  const hoy = diaCR(Date.now());
+  const atras = (n) => diaCR(Date.now() - n * 86_400_000);
+  informeHasta.value = hoy;
+  informeDesde.value = p === 'todo' ? '' : p === 'hoy' ? hoy : atras(Number(p) - 1);
+}
+const periodoElegido = computed(() => PERIODOS.find(([p]) => {
+  const antes = { desde: informeDesde.value, hasta: informeHasta.value };
+  const hoy = diaCR(Date.now());
+  const esperado = p === 'todo' ? { desde: '', hasta: hoy } : { desde: p === 'hoy' ? hoy : diaCR(Date.now() - (Number(p) - 1) * 86_400_000), hasta: hoy };
+  return antes.desde === esperado.desde && antes.hasta === esperado.hasta;
+})?.[0] ?? '');
+const rangoInvalido = computed(() => Boolean(informeDesde.value && informeHasta.value && informeDesde.value > informeHasta.value));
 const ventasInforme = computed(() => {
-  const desde = informePeriodo.value === 'todo' ? null : diaCR(Date.now() - (informePeriodo.value === 'hoy' ? 0 : (Number(informePeriodo.value) - 1) * 86_400_000));
-  return pos.ventas.filter((v) => (v.ubicacionId ?? pos.tienda?.id) === pos.tienda?.id && (!desde || diaCR(v.fecha) >= desde)).sort((a, b) => a.numero - b.numero);
+  if (rangoInvalido.value) return [];
+  return pos.ventas
+    .filter((v) => (v.ubicacionId ?? pos.tienda?.id) === pos.tienda?.id && (!informeDesde.value || diaCR(v.fecha) >= informeDesde.value) && (!informeHasta.value || diaCR(v.fecha) <= informeHasta.value))
+    .sort((a, b) => a.numero - b.numero);
 });
 function exportarVentas() {
   const filas = [];
@@ -81,11 +98,14 @@ function exportarVentas() {
     ['Fecha', (f) => diaCR(f.v.fecha)],
     ['Hora', (f) => horaCR(f.v.fecha)],
     ['Cajero', (f) => f.v.cajero],
+    ['Cliente', (f) => f.v.clienteNombre ?? ''],
+    ['Cédula', (f) => f.v.clienteCedula ?? ''],
     ['Estado', (f) => (f.v.anulada ? 'Anulado' : 'Vigente')],
     ['Prueba', (f) => !!f.v.esPrueba],
     ['Código', (f) => f.l.codigo],
     ['Producto', (f) => f.l.nombre],
     ['Color', (f) => f.l.color],
+    ['Lista de precio', (f) => ({ detalle: 'Precio normal', promo: 'Promoción', mayorista: 'Mayorista' })[f.l.lista] ?? 'Precio normal'],
     ['Cantidad', (f) => f.l.cantidad],
     ['Precio unitario', (f) => f.l.precioUnitario],
     ['Subtotal', (f) => f.l.subtotal],
@@ -94,7 +114,8 @@ function exportarVentas() {
     ['Cobrado sin internet', (f) => !!f.v.sinConexion],
     ['Enviado al sistema', (f) => !!f.v.enviada],
   ];
-  descargarCsv(`ventas-${pos.tienda.codigo}-${fechaArchivo()}`, columnas, filas);
+  const rango = informeDesde.value || informeHasta.value ? `${informeDesde.value || 'inicio'}-a-${informeHasta.value || 'hoy'}` : 'todo';
+  descargarCsv(`ventas-${pos.tienda.codigo}-${rango}`, columnas, filas);
   avisar(`Se descargó el informe de ventas (${ventasInforme.value.length} tiquete(s)).`);
 }
 function exportarInventario() {
@@ -1007,8 +1028,13 @@ watch(
           <div class="mb-4 rounded-2xl border-2 border-slate-200 p-4">
             <p class="text-lg font-extrabold text-slate-900">Informe de ventas (CSV)</p>
             <p class="text-sm text-slate-500">Se arma con lo guardado en esta computadora: funciona sin internet y se abre en Excel.</p>
-            <div class="mt-2 flex flex-wrap gap-2">
-              <button v-for="p in PERIODOS" :key="p[0]" type="button" class="rounded-xl border-2 px-3 py-1.5 text-base font-bold" :class="informePeriodo === p[0] ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 hover:bg-slate-100'" @click="informePeriodo = p[0]">{{ p[1] }}</button>
+            <div class="mt-3 grid grid-cols-2 gap-3">
+              <label class="flex flex-col text-base font-semibold text-slate-700">Desde<input v-model="informeDesde" type="date" class="input mt-1 !min-h-12" :max="informeHasta || undefined" /></label>
+              <label class="flex flex-col text-base font-semibold text-slate-700">Hasta<input v-model="informeHasta" type="date" class="input mt-1 !min-h-12" :min="informeDesde || undefined" /></label>
+            </div>
+            <p v-if="rangoInvalido" class="mt-2 text-base font-semibold text-red-600">La fecha «Desde» es posterior a «Hasta».</p>
+            <div class="mt-3 flex flex-wrap gap-2">
+              <button v-for="p in PERIODOS" :key="p[0]" type="button" class="rounded-xl border-2 px-3 py-1.5 text-base font-bold" :class="periodoElegido === p[0] ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 hover:bg-slate-100'" @click="elegirPeriodo(p[0])">{{ p[1] }}</button>
             </div>
             <button type="button" class="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-slate-800 py-3 text-lg font-extrabold text-white hover:bg-slate-900 disabled:bg-slate-300" :disabled="!ventasInforme.length" @click="exportarVentas"><Download class="size-5" /> Descargar informe de ventas ({{ ventasInforme.length }} tiquete(s))</button>
           </div>

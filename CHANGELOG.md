@@ -7,6 +7,10 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.31.1 — 23 nov 2026 — Informe de ventas de la caja con rango de fechas
+- **Informe de ventas en la caja (Ventas de hoy):** ahora se puede escoger el rango con dos fechas, Desde y Hasta. Los botones Hoy, 7 días, 30 días y Todo lo guardado solo llenan esas fechas. Si «Desde» es posterior a «Hasta», se avisa y el informe queda vacío. Funciona sin internet.
+- El CSV trae también el **cliente**, la **cédula** y la **lista de precio** de cada línea, igual que el informe del panel. El nombre del archivo indica el rango.
+
 ## 1.31.0 — 23 nov 2026 — Listas de precio (promoción y mayorista), cliente en la caja, cierre con tarjeta y SINPE, rebajos y resumen por tienda
 - **Listas de precio en la caja.** Cada producto de tienda puede tener tres precios: el precio 1 (detalle), el precio 2 (promoción) y el precio 3 (mayorista). Dos marcas por producto indican si entra en la promoción y si entra en precio mayorista; sin marca, se vende a precio 1.
 - **Promoción por pares del mismo código.** Cuando el tiquete lleva 3 pares o más de un mismo código (todos los colores juntos), esos pares pasan a precio 2. Con 4 pares también aplica.
