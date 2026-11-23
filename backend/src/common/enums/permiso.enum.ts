@@ -9,6 +9,7 @@ export enum Permiso {
   PEDIDOS_GESTIONAR = 'pedidos.gestionar', // anular
 
   CLIENTES_GESTIONAR = 'clientes.gestionar',
+  PROVEEDORES_GESTIONAR = 'proveedores.gestionar',
   CATALOGO_GESTIONAR = 'catalogo.gestionar',
 
   INVENTARIO_VER = 'inventario.ver',

@@ -24,6 +24,7 @@ export const PERMISOS_POR_DEFECTO: Record<Rol, Permiso[]> = {
     Permiso.CONTABILIDAD_GESTIONAR,
     Permiso.CUENTAS_POR_COBRAR_GESTIONAR,
     Permiso.POS_VER,
+    Permiso.PROVEEDORES_GESTIONAR,
   ],
 
   // Asistente: recibe pedidos y los imprime (ej. la hoja de bodega) —

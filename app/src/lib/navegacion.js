@@ -1,4 +1,4 @@
-import { Home, ClipboardList, Users, Package, Warehouse, UserCog, Settings, Receipt, Undo2, HandCoins, BookOpen, NotebookText, Wallet, Fingerprint, SlidersHorizontal, BadgeDollarSign, FileBarChart, ShieldCheck, BookMarked, Lock, Landmark, Server, ChartColumnBig, Store, ScanBarcode, FileSpreadsheet, Palette, FileCheck2, PencilLine, QrCode } from '@lucide/vue';
+import { Home, ClipboardList, Users, Truck, Package, Warehouse, UserCog, Settings, Receipt, Undo2, HandCoins, BookOpen, NotebookText, Wallet, Fingerprint, SlidersHorizontal, BadgeDollarSign, FileBarChart, ShieldCheck, BookMarked, Lock, Landmark, Server, ChartColumnBig, Store, ScanBarcode, FileSpreadsheet, Palette, FileCheck2, PencilLine, QrCode } from '@lucide/vue';
 
 // Secciones del panel de administración, en un solo lugar: las usan el menú lateral, la búsqueda rápida (Ctrl/Cmd+K) y las migas de pan.
 // permiso/soloSistema/puedePOS es lo mismo que exige la ruta (ver router/index.js), así el menú y el bloqueo real nunca se desalinean.
@@ -13,6 +13,7 @@ export const NAV = [
   { to: { name: 'admin-home' }, etiqueta: 'Inicio', icono: Home, palabras: 'resumen pendientes tablero' },
   { to: { name: 'admin-pedidos' }, etiqueta: 'Pedidos', icono: ClipboardList, palabras: 'ordenes vendedores reposicion tiendas alistamiento', hijas: ['admin-hoja-alistamiento'], permiso: 'pedidos.ver' },
   { to: { name: 'admin-clientes' }, etiqueta: 'Clientes', icono: Users, palabras: 'cedula telefono descuento credito', permiso: 'clientes.gestionar' },
+  { to: { name: 'admin-proveedores' }, etiqueta: 'Proveedores', icono: Truck, palabras: 'proveedor compras cedula contacto condiciones credito', permiso: 'proveedores.gestionar' },
   { to: { name: 'admin-inventario' }, etiqueta: 'Inventario', icono: Package, palabras: 'productos colores fotos precios catalogo costo', permiso: 'catalogo.gestionar' },
   { to: { name: 'admin-bodega' }, etiqueta: 'Bodega', icono: Warehouse, palabras: 'existencias kardex ingreso ajuste stock movimientos', permiso: 'inventario.ver', modulo: 'inventario' },
   {

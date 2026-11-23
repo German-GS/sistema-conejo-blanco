@@ -15,6 +15,7 @@ const PedidoDetallePage = () => import('../views/vendedor/PedidoDetallePage.vue'
 const AdminLayout = () => import('../layout/AdminLayout.vue');
 const AdminHomePage = () => import('../views/admin/AdminHomePage.vue');
 const ClientesPage = () => import('../views/admin/ClientesPage.vue');
+const ProveedoresPage = () => import('../views/admin/ProveedoresPage.vue');
 const InventarioPage = () => import('../views/admin/InventarioPage.vue');
 const BodegaPage = () => import('../views/admin/BodegaPage.vue');
 const SistemaPage = () => import('../views/admin/SistemaPage.vue');
@@ -93,6 +94,7 @@ const routes = [
       { path: '', name: 'admin-home', component: AdminHomePage },
       { path: 'pedidos', name: 'admin-pedidos', component: PedidosPage, meta: { permiso: 'pedidos.ver' } },
       { path: 'clientes', name: 'admin-clientes', component: ClientesPage, meta: { permiso: 'clientes.gestionar' } },
+      { path: 'proveedores', name: 'admin-proveedores', component: ProveedoresPage, meta: { permiso: 'proveedores.gestionar' } },
       { path: 'inventario', name: 'admin-inventario', component: InventarioPage, meta: { permiso: 'catalogo.gestionar' } },
       { path: 'bodega', name: 'admin-bodega', component: BodegaPage, meta: { permiso: 'inventario.ver' } },
       { path: 'facturacion-electronica', name: 'admin-facturacion-electronica', component: FacturacionElectronicaPage, meta: { permiso: 'facturacion.gestionar' } },

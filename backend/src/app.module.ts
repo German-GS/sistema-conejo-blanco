@@ -9,6 +9,8 @@ import { AppService } from './app.service.js';
 import { AuthModule } from './auth/auth.module.js';
 import { UsuariosModule } from './usuarios/usuarios.module.js';
 import { ClientesModule } from './clientes/clientes.module.js';
+import { ProveedoresModule } from './proveedores/proveedores.module.js';
+import { Proveedor } from './proveedores/proveedor.entity.js';
 import { CatalogoModule } from './catalogo/catalogo.module.js';
 import { PedidosModule } from './pedidos/pedidos.module.js';
 import { FacturacionModule } from './facturacion/facturacion.module.js';
@@ -115,6 +117,7 @@ import { MarcaApp } from './planilla/marca-app.entity.js';
           Usuario,
           UsuarioPermiso,
           Cliente,
+          Proveedor,
           Producto,
           VarianteProducto,
           ProductoEdicion,
@@ -190,6 +193,7 @@ import { MarcaApp } from './planilla/marca-app.entity.js';
     AuthModule,
     UsuariosModule,
     ClientesModule,
+    ProveedoresModule,
     CatalogoModule,
     PedidosModule,
     FacturacionModule,

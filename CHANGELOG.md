@@ -7,6 +7,10 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.33.0 — 23 nov 2026 — Administración de proveedores y desplegables uniformes
+- **Proveedores.** Nueva pantalla en el panel (menú Proveedores, junto a Clientes): lista con búsqueda, alta, modificación y exportación a Excel (CSV). Cada proveedor tiene nombre, cédula, persona de contacto, teléfono, correo, dirección, condiciones de pago y notas. La cédula no se repite. Un proveedor se desactiva en vez de borrarse, para conservar el historial. Permiso nuevo «proveedores.gestionar» (administración, gerencia y sistema lo tienen; el contador, en cuentas nuevas).
+- **Desplegables.** Todos los menús desplegables de la aplicación tienen el mismo aspecto que los campos de texto, sin la negrita que heredaban de la etiqueta.
+
 ## 1.32.1 — 23 nov 2026 — Registrar clientes desde la caja y tiquete más amplio
 - **Registrar clientes desde la caja.** En el tiquete, debajo del buscador de cliente, hay un botón «+ Registrar cliente nuevo». Pide nombre, tipo de identificación, cédula, teléfono y correo, y tiene marcada la casilla «Cliente mayorista» por defecto. Al guardar, el cliente queda seleccionado en el tiquete y aparece en la lista de la terminal. Si la cédula ya existe, no se duplica: se avisa para buscarlo. Requiere internet.
 - **Tiquete más amplio.** La columna de la factura ocupa más pantalla (hacia la izquierda), con un mínimo para que la zona de productos no quede angosta.

@@ -1150,8 +1150,8 @@ watch(
         </template>
 
         <template v-else-if="panel === 'turno'">
-          <details class="mb-4 rounded-2xl border-2 border-slate-200 p-4">
-            <summary class="cursor-pointer text-lg font-extrabold text-slate-900">Respaldo de seguridad</summary>
+          <details class="group mb-3 rounded-xl border border-slate-200 px-3 py-2">
+            <summary class="flex cursor-pointer list-none items-center justify-between text-sm font-bold text-slate-900 [&::-webkit-details-marker]:hidden">Respaldo de seguridad<span class="ml-2 text-xs text-slate-500 transition group-open:rotate-180">▼</span></summary>
             <p class="mt-1 text-sm text-slate-500">Lo que todavía no se envió al sistema vive solo en esta computadora. <b>No borre los datos del navegador</b>: si lo hace, eso se pierde. Guarde un respaldo (queda en Descargas); si algún día se borran los datos, entre de nuevo con internet, elija la tienda y restaure el respaldo.</p>
             <p class="mt-1 text-sm font-semibold" :class="porEnviarTotal ? 'text-amber-600' : 'text-green-600'">{{ porEnviarTotal ? `Sin enviar al sistema: ${porEnviarTotal} registro(s).` : 'Todo lo hecho ya está en el sistema.' }}</p>
             <div class="mt-2 grid gap-2 sm:grid-cols-2">
@@ -1160,8 +1160,8 @@ watch(
             </div>
             <p v-if="restauradoMsg" class="mt-2 text-sm font-semibold text-slate-700">{{ restauradoMsg }}</p>
           </details>
-          <details class="mb-4 rounded-2xl border-2 border-slate-200 p-4">
-            <summary class="cursor-pointer text-lg font-extrabold text-slate-900">Márgenes del tiquete</summary>
+          <details class="group mb-3 rounded-xl border border-slate-200 px-3 py-2">
+            <summary class="flex cursor-pointer list-none items-center justify-between text-sm font-bold text-slate-900 [&::-webkit-details-marker]:hidden">Márgenes del tiquete<span class="ml-2 text-xs text-slate-500 transition group-open:rotate-180">▼</span></summary>
             <p class="mt-1 text-sm text-slate-500">Si al imprimir se corta el nombre de arriba o las primeras letras de los lados, aumente el margen y pruebe de nuevo.</p>
             <div class="mt-2 grid grid-cols-2 gap-3">
               <label class="flex flex-col text-sm font-semibold text-slate-600">Margen de los lados<select v-model.number="margenLado" class="input mt-1"><option v-for="m in MARGENES_LADO" :key="m" :value="m">{{ m }} mm</option></select></label>
