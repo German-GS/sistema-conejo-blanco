@@ -3,6 +3,7 @@ import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsI
 import { MEDIOS_POS } from '../pos-pago.entity.js';
 import { LISTAS_PRECIO } from '../precios-pos.js';
 import { TipoIdentificacion } from '../../common/enums/tipo-identificacion.enum.js';
+import { CrearProveedorDto } from '../../proveedores/dto/proveedor.dto.js';
 
 export class PosLineaDto {
   @IsUUID()
@@ -457,4 +458,10 @@ export class RegistrarClientePosDto {
   @IsOptional()
   @IsBoolean()
   esMayorista?: boolean;
+}
+
+// Proveedor que se registra desde la caja: es solo de esa tienda.
+export class RegistrarProveedorPosDto extends CrearProveedorDto {
+  @IsUUID()
+  declare ubicacionId: string;
 }

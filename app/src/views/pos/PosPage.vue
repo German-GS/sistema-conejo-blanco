@@ -13,7 +13,7 @@ import { useAuthStore } from '../../stores/auth.js';
 import { api, ApiError } from '../../lib/api.js';
 import { formatearColones, formatearFechaHora } from '../../lib/format.js';
 import {
-  abrirCaja, alertasLocales, buscar, buscarExacto, cambiarTienda, esVendible, cerrarCaja, cobrar, descargarCatalogo, detenerPos, efectivoEsperado, elegirTienda, movimientosDeCaja, registrarMovimiento, registrarClienteCaja,
+  abrirCaja, alertasLocales, buscar, buscarExacto, cambiarTienda, esVendible, cerrarCaja, cobrar, descargarCatalogo, detenerPos, efectivoEsperado, elegirTienda, movimientosDeCaja, registrarMovimiento, registrarClienteCaja, registrarProveedorCaja,
   BILLETES, MONEDAS, OTROS_MEDIOS, guardarDosCopiasTarjeta, guardarImprimirAuto, redondearTotal, iniciarPos, minimoDe, ajustesPorEnviar, ajustesRechazados, desdeUltimoRespaldo, guardarConteo, respaldar, restaurar, reintentarAjustes, recepcionPendiente, recepcionesPorEnviar, recepcionesRechazadas, reintentarRecepciones, numeroTexto, pendientes, pos, rechazadas, reintentarRechazadas, resumenTurno, sincronizar, stockDe, sugerenciasPedido, ordenesPendientes,
 } from '../../lib/pos.js';
 import { listaEsperada, NOMBRE_LISTA, pisoRebajo, precioDeLista, PROMO_MINIMO_PARES_POR_DEFECTO } from '../../lib/precios-pos.js';
@@ -578,6 +578,25 @@ const movGasto = reactive({ categoria: '5912', monto: '', descripcion: '', prove
 const movDeposito = reactive({ monto: '', bancoId: '', referencia: '' });
 const errorMov = ref('');
 const guardandoMov = ref(false);
+// Proveedores de esta tienda (los registra la propia tienda, solo se ven aquí).
+const nuevoProveedor = reactive({ nombre: '', cedula: '', telefono: '', condicionesPago: 'Contado' });
+const errorProveedor = ref('');
+const guardandoProveedor = ref(false);
+const CONDICIONES_PROVEEDOR = ['Contado', 'Crédito 15 días', 'Crédito 30 días', 'Crédito 45 días', 'Crédito 60 días'];
+async function guardarProveedor() {
+  errorProveedor.value = '';
+  if (nuevoProveedor.nombre.trim().length < 2) return (errorProveedor.value = 'Escriba el nombre del proveedor.');
+  guardandoProveedor.value = true;
+  try {
+    const p = await registrarProveedorCaja({ nombre: nuevoProveedor.nombre.trim(), cedula: nuevoProveedor.cedula.trim() || undefined, telefono: nuevoProveedor.telefono.trim() || undefined, condicionesPago: nuevoProveedor.condicionesPago });
+    Object.assign(nuevoProveedor, { nombre: '', cedula: '', telefono: '', condicionesPago: 'Contado' });
+    avisar(`Proveedor registrado: ${p.nombre}.`);
+  } catch (err) {
+    errorProveedor.value = err instanceof Error ? err.message : 'No se pudo registrar el proveedor.';
+  } finally {
+    guardandoProveedor.value = false;
+  }
+}
 const movimientosTurno = computed(() => (pos.caja ? movimientosDeCaja(pos.caja.id).lista : []));
 function abrirMov(tipo) {
   errorMov.value = '';
@@ -1025,22 +1044,47 @@ watch(
 
         <template v-if="panel === 'caja'">
           <template v-if="!pos.caja && !cierreHecho">
-            <ol class="list-decimal space-y-1 rounded-2xl bg-blue-600 p-4 pl-9 text-lg text-white"><li>Abra la gaveta y <b>cuente</b> el efectivo con que empieza el día.</li><li>Escriba ese monto aquí abajo.</li><li>Toque <b>ABRIR CAJA</b>.</li></ol>
-            <p class="mt-4 text-lg font-bold">¿Con cuánto efectivo empieza?</p>
-            <input v-model="fondo" type="number" min="0" step="1" placeholder="₡ Escriba el monto (si empieza sin dinero, escriba 0)" class="mt-1 w-full rounded-2xl border-2 border-slate-300 px-4 py-4 text-3xl font-extrabold outline-none focus:border-blue-500" />
+            <ol class="list-decimal space-y-0.5 rounded-xl bg-blue-600 p-3 pl-8 text-sm text-white"><li>Abra la gaveta y <b>cuente</b> el efectivo con que empieza el día.</li><li>Escriba ese monto aquí abajo.</li><li>Toque <b>ABRIR CAJA</b>.</li></ol>
+            <p class="mt-3 text-base font-bold">¿Con cuánto efectivo empieza?</p>
+            <input v-model="fondo" type="number" min="0" step="1" placeholder="₡ Escriba el monto (si empieza sin dinero, escriba 0)" class="mt-1 w-full rounded-xl border-2 border-slate-300 px-3 py-2 text-xl font-bold outline-none focus:border-blue-500" />
             <p v-if="errorCaja" class="mt-2 rounded-xl bg-red-100 px-4 py-3 text-lg font-bold text-red-700">{{ errorCaja }}</p>
-            <button type="button" class="mt-4 w-full rounded-2xl bg-blue-600 py-5 text-2xl font-extrabold text-white shadow-sm hover:bg-blue-700" @click="hacerAbrirCaja">ABRIR CAJA</button>
+            <button type="button" class="mt-3 w-full rounded-xl bg-blue-600 py-3 text-lg font-extrabold text-white shadow-sm hover:bg-blue-700" @click="hacerAbrirCaja">ABRIR CAJA</button>
           </template>
           <template v-else-if="pos.caja">
-            <div class="mb-4 rounded-2xl bg-slate-100 p-4 text-lg">
+            <div class="mb-3 rounded-xl bg-slate-100 p-3 text-sm">
               <p>Abierta desde <b>{{ formatearFechaHora(pos.caja.abiertaEn) }}</b> con {{ formatearColones(pos.caja.fondoInicial) }}</p>
               <p><b>{{ turno.ventas }}</b> venta(s) por <b>{{ formatearColones(turno.total) }}</b></p>
               <p v-for="(m, k) in turno.porMedio" :key="k" class="text-base text-slate-600">{{ ETIQUETA[k] ?? k }}: {{ formatearColones(m) }}</p>
             </div>
-            <ol class="list-decimal space-y-1 rounded-2xl bg-blue-600 p-4 pl-9 text-lg text-white"><li>Abra la gaveta y <b>cuente TODO el efectivo</b> que hay (incluya el que tenía al empezar).</li><li>Escriba cuántos billetes y monedas hay de cada uno.</li><li>Toque <b>CERRAR CAJA</b>. El sistema compara con lo que debe haber.</li></ol>
+            <ol class="list-decimal space-y-0.5 rounded-xl bg-blue-600 p-3 pl-8 text-sm text-white"><li>Abra la gaveta y <b>cuente TODO el efectivo</b> que hay (incluya el que tenía al empezar).</li><li>Escriba cuántos billetes y monedas hay de cada uno.</li><li>Toque <b>CERRAR CAJA</b>. El sistema compara con lo que debe haber.</li></ol>
             <div class="mt-4 flex flex-wrap gap-2">
               <button type="button" class="min-h-10 rounded-lg border-2 border-slate-300 px-3 text-sm font-bold text-slate-800 hover:bg-slate-100" :class="formMov === 'gasto' ? '!border-blue-600 !text-blue-700' : ''" @click="abrirMov('gasto')">Registrar gasto</button>
               <button type="button" class="min-h-10 rounded-lg border-2 border-slate-300 px-3 text-sm font-bold text-slate-800 hover:bg-slate-100" :class="formMov === 'deposito' ? '!border-blue-600 !text-blue-700' : ''" @click="abrirMov('deposito')">Depósito al banco</button>
+              <button type="button" class="min-h-10 rounded-lg border-2 border-slate-300 px-3 text-sm font-bold text-slate-800 hover:bg-slate-100" :class="formMov === 'proveedor' ? '!border-blue-600 !text-blue-700' : ''" @click="abrirMov('proveedor')">Proveedores</button>
+            </div>
+            <div v-if="formMov === 'proveedor'" class="mt-3 grid gap-2 rounded-xl border border-slate-200 p-3 text-sm">
+              <p class="font-bold text-slate-700">Proveedores de esta tienda</p>
+              <ul v-if="(pos.catalogo?.proveedores ?? []).length" class="max-h-40 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
+                <li v-for="p in pos.catalogo.proveedores" :key="p.id" class="flex justify-between gap-2 px-2 py-1.5">
+                  <span class="font-semibold">{{ p.nombre }}</span>
+                  <span class="text-xs text-slate-500">{{ p.cedula ?? '' }}<span v-if="p.condicionesPago"> · {{ p.condicionesPago }}</span></span>
+                </li>
+              </ul>
+              <p v-else class="text-slate-500">Todavía no hay proveedores registrados para esta tienda.</p>
+              <p class="mt-1 font-bold text-slate-700">Registrar proveedor nuevo</p>
+              <label class="flex flex-col font-semibold text-slate-700">Nombre<input v-model="nuevoProveedor.nombre" type="text" maxlength="160" class="input mt-1 !min-h-10 text-sm" /></label>
+              <div class="grid grid-cols-2 gap-2">
+                <label class="flex flex-col font-semibold text-slate-700">Cédula (opcional)<input v-model="nuevoProveedor.cedula" type="text" maxlength="40" class="input mt-1 !min-h-10 text-sm" /></label>
+                <label class="flex flex-col font-semibold text-slate-700">Teléfono (opcional)<input v-model="nuevoProveedor.telefono" type="text" maxlength="40" class="input mt-1 !min-h-10 text-sm" /></label>
+              </div>
+              <label class="flex flex-col font-semibold text-slate-700">Condiciones de pago
+                <select v-model="nuevoProveedor.condicionesPago" class="input mt-1 !min-h-10 text-sm">
+                  <option v-for="c in CONDICIONES_PROVEEDOR" :key="c" :value="c">{{ c }}</option>
+                </select>
+              </label>
+              <p v-if="errorProveedor" class="rounded-lg bg-red-100 px-3 py-2 font-semibold text-red-700">{{ errorProveedor }}</p>
+              <button type="button" class="min-h-10 rounded-lg bg-slate-800 px-3 font-bold text-white hover:bg-slate-900 disabled:bg-slate-300" :disabled="guardandoProveedor || !pos.enLinea" @click="guardarProveedor">{{ guardandoProveedor ? 'Guardando…' : 'Guardar proveedor' }}</button>
+              <p v-if="!pos.enLinea" class="text-xs text-amber-700">Sin internet no se pueden registrar proveedores.</p>
             </div>
             <form v-if="formMov === 'gasto'" class="mt-3 grid gap-2 rounded-xl border border-slate-200 p-3 text-sm" @submit.prevent="guardarGasto">
               <label class="flex flex-col font-semibold text-slate-700">Tipo de gasto
@@ -1055,7 +1099,12 @@ watch(
                 <input v-model="movGasto.descripcion" type="text" maxlength="200" class="input mt-1 !min-h-10 text-sm" placeholder="Por ejemplo: agua del mes" />
               </label>
               <div class="grid grid-cols-2 gap-2">
-                <label class="flex flex-col font-semibold text-slate-700">Proveedor (opcional)<input v-model="movGasto.proveedor" type="text" maxlength="120" class="input mt-1 !min-h-10 text-sm" /></label>
+                <label class="flex flex-col font-semibold text-slate-700">Proveedor (opcional)
+                  <select v-model="movGasto.proveedor" class="input mt-1 !min-h-10 text-sm">
+                    <option value="">Sin proveedor</option>
+                    <option v-for="p in pos.catalogo?.proveedores ?? []" :key="p.id" :value="p.nombre">{{ p.nombre }}</option>
+                  </select>
+                </label>
                 <label class="flex flex-col font-semibold text-slate-700">Factura (opcional)<input v-model="movGasto.factura" type="text" maxlength="60" class="input mt-1 !min-h-10 text-sm" /></label>
               </div>
               <button type="submit" class="min-h-10 rounded-lg bg-slate-800 px-3 text-sm font-bold text-white hover:bg-slate-900 disabled:bg-slate-300" :disabled="guardandoMov || !pos.enLinea">{{ guardandoMov ? 'Guardando…' : 'Guardar gasto' }}</button>
@@ -1083,7 +1132,7 @@ watch(
                 </li>
               </ul>
             </div>
-            <div class="mt-4 rounded-2xl border-2 border-slate-300 bg-white p-4 text-lg">
+            <div class="mt-3 rounded-xl border border-slate-300 bg-white p-3 text-sm">
               <p class="text-base font-bold text-slate-700">Debe haber en la gaveta</p>
               <p class="flex justify-between"><span>Fondo con que se abrió la caja</span><span class="tabular-nums">{{ formatearColones(pos.caja.fondoInicial) }}</span></p>
               <p class="flex justify-between"><span>+ Ventas cobradas en efectivo</span><span class="tabular-nums">{{ formatearColones(turno.porMedio.efectivo ?? 0) }}</span></p>
@@ -1091,28 +1140,28 @@ watch(
               <p v-if="turno.depositos" class="flex justify-between"><span>− Depósitos al banco</span><span class="tabular-nums">{{ formatearColones(turno.depositos) }}</span></p>
               <p class="mt-1 flex justify-between border-t border-slate-200 pt-1 font-extrabold"><span>= Efectivo esperado</span><span class="tabular-nums">{{ formatearColones(efectivoEsperado()) }}</span></p>
               <p class="mt-3 flex justify-between text-base text-slate-600"><span>Contado hasta ahora</span><span class="tabular-nums">{{ formatearColones(totalConteo) }}</span></p>
-              <p class="flex justify-between text-lg font-extrabold" :class="!hayConteo ? 'text-slate-400' : totalConteo - efectivoEsperado() === 0 ? 'text-green-700' : totalConteo < efectivoEsperado() ? 'text-red-600' : 'text-amber-600'">
+              <p class="flex justify-between text-base font-extrabold" :class="!hayConteo ? 'text-slate-400' : totalConteo - efectivoEsperado() === 0 ? 'text-green-700' : totalConteo < efectivoEsperado() ? 'text-red-600' : 'text-amber-600'">
                 <span>{{ !hayConteo ? 'Diferencia' : totalConteo - efectivoEsperado() === 0 ? 'Cuadra exacto' : totalConteo < efectivoEsperado() ? 'Faltan' : 'Sobran' }}</span>
                 <span class="tabular-nums">{{ hayConteo ? formatearColones(Math.abs(totalConteo - efectivoEsperado())) : '—' }}</span>
               </p>
             </div>
-            <p class="mt-4 text-lg font-bold">Cuente la gaveta (incluya el fondo de {{ formatearColones(pos.caja.fondoInicial) }}):</p>
+            <p class="mt-3 text-base font-bold">Cuente la gaveta (incluya el fondo de {{ formatearColones(pos.caja.fondoInicial) }}):</p>
             <div class="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div class="rounded-2xl border-2 border-slate-200 p-3">
-                <p class="mb-2 text-base font-extrabold text-slate-700">Billetes</p>
+                <p class="mb-1 text-sm font-extrabold text-slate-700">Billetes</p>
                 <div v-for="v in BILLETES" :key="v" class="mb-2 flex items-center gap-2">
-                  <span class="w-28 text-lg font-bold text-slate-800">₡{{ v.toLocaleString('es-CR') }}</span>
+                  <span class="w-28 text-base font-bold text-slate-800">₡{{ v.toLocaleString('es-CR') }}</span>
                   <span class="text-slate-500">×</span>
-                  <input v-model="denom[v]" type="number" min="0" step="1" inputmode="numeric" class="w-24 rounded-xl border-2 border-slate-300 px-3 py-2 text-right text-xl font-bold outline-none focus:border-blue-500" :aria-label="`Cantidad de billetes de ₡${v}`" />
+                  <input v-model="denom[v]" type="number" min="0" step="1" inputmode="numeric" class="w-20 rounded-lg border-2 border-slate-300 px-2 py-1.5 text-right text-base font-bold outline-none focus:border-blue-500" :aria-label="`Cantidad de billetes de ₡${v}`" />
                   <span class="ml-auto tabular-nums text-base text-slate-600">{{ formatearColones(v * (Number(denom[v]) || 0)) }}</span>
                 </div>
               </div>
               <div class="rounded-2xl border-2 border-slate-200 p-3">
-                <p class="mb-2 text-base font-extrabold text-slate-700">Monedas</p>
+                <p class="mb-1 text-sm font-extrabold text-slate-700">Monedas</p>
                 <div v-for="v in MONEDAS" :key="v" class="mb-2 flex items-center gap-2">
-                  <span class="w-28 text-lg font-bold text-slate-800">₡{{ v.toLocaleString('es-CR') }}</span>
+                  <span class="w-28 text-base font-bold text-slate-800">₡{{ v.toLocaleString('es-CR') }}</span>
                   <span class="text-slate-500">×</span>
-                  <input v-model="denom[v]" type="number" min="0" step="1" inputmode="numeric" class="w-24 rounded-xl border-2 border-slate-300 px-3 py-2 text-right text-xl font-bold outline-none focus:border-blue-500" :aria-label="`Cantidad de monedas de ₡${v}`" />
+                  <input v-model="denom[v]" type="number" min="0" step="1" inputmode="numeric" class="w-20 rounded-lg border-2 border-slate-300 px-2 py-1.5 text-right text-base font-bold outline-none focus:border-blue-500" :aria-label="`Cantidad de monedas de ₡${v}`" />
                   <span class="ml-auto tabular-nums text-base text-slate-600">{{ formatearColones(v * (Number(denom[v]) || 0)) }}</span>
                 </div>
               </div>
@@ -1121,31 +1170,31 @@ watch(
               <p class="text-base font-extrabold text-slate-700">Otros medios del día</p>
               <p class="mb-2 text-sm text-slate-500">Escriba lo que dice el voucher del datáfono y los SINPE / transferencias recibidos. No van en la gaveta.</p>
               <div v-for="m in OTROS_MEDIOS" :key="m" class="mb-2 grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1">
-                <span class="text-lg font-bold text-slate-800">{{ ETIQUETA[m] }}</span>
-                <input v-model="otrosMedios[m]" type="number" min="0" step="0.01" inputmode="decimal" class="w-36 rounded-xl border-2 border-slate-300 px-3 py-2 text-right text-xl font-bold outline-none focus:border-blue-500" :aria-label="`Lo que suma ${ETIQUETA[m]}`" />
+                <span class="text-base font-bold text-slate-800">{{ ETIQUETA[m] }}</span>
+                <input v-model="otrosMedios[m]" type="number" min="0" step="0.01" inputmode="decimal" class="w-28 rounded-lg border-2 border-slate-300 px-2 py-1.5 text-right text-base font-bold outline-none focus:border-blue-500" :aria-label="`Lo que suma ${ETIQUETA[m]}`" />
                 <span class="col-span-2 text-sm text-slate-600">Sistema: {{ formatearColones(turno.porMedio[m] ?? 0) }}
                   <span v-if="otrosMedios[m] !== ''" class="ml-2 font-bold" :class="Number(otrosMedios[m]) === (turno.porMedio[m] ?? 0) ? 'text-green-700' : 'text-amber-700'">· {{ Number(otrosMedios[m]) === (turno.porMedio[m] ?? 0) ? 'cuadra' : `diferencia ${formatearColones(Math.abs(Number(otrosMedios[m]) - (turno.porMedio[m] ?? 0)))}` }}</span>
                 </span>
               </div>
             </div>
-            <div class="mt-3 flex items-baseline justify-between rounded-2xl bg-slate-900 px-5 py-4 text-white">
+            <div class="mt-2 flex items-baseline justify-between rounded-xl bg-slate-900 px-4 py-3 text-white">
               <span class="text-xl font-bold">Total contado</span>
-              <span class="text-4xl font-extrabold tabular-nums">{{ formatearColones(totalConteo) }}</span>
+              <span class="text-2xl font-extrabold tabular-nums">{{ formatearColones(totalConteo) }}</span>
             </div>
-            <input v-model="notasCaja" type="text" maxlength="300" placeholder="Nota (si algo no cuadra, explíquelo aquí)" class="mt-2 w-full rounded-2xl border-2 border-slate-300 px-4 py-3 text-lg outline-none focus:border-blue-500" />
+            <input v-model="notasCaja" type="text" maxlength="300" placeholder="Nota (si algo no cuadra, explíquelo aquí)" class="mt-2 w-full rounded-xl border-2 border-slate-300 px-3 py-2 text-base outline-none focus:border-blue-500" />
             <p v-if="errorCaja" class="mt-2 rounded-xl bg-red-100 px-4 py-3 text-lg font-bold text-red-700">{{ errorCaja }}</p>
-            <button type="button" class="mt-4 w-full rounded-2xl bg-red-600 py-5 text-2xl font-extrabold text-white shadow-sm hover:bg-red-700" @click="hacerCerrarCaja">CERRAR CAJA</button>
+            <button type="button" class="mt-3 w-full rounded-xl bg-red-600 py-3 text-lg font-extrabold text-white shadow-sm hover:bg-red-700" @click="hacerCerrarCaja">CERRAR CAJA</button>
           </template>
           <template v-else-if="cierreHecho">
             <div class="rounded-2xl p-5 text-center" :class="cierreHecho.diferencia === 0 ? 'bg-green-100' : 'bg-amber-100'">
-              <p class="text-3xl font-extrabold" :class="cierreHecho.diferencia === 0 ? 'text-green-800' : 'text-amber-800'">{{ cierreHecho.diferencia === 0 ? 'La caja cuadra exacto' : cierreHecho.diferencia < 0 ? `Faltan ${formatearColones(-cierreHecho.diferencia)}` : `Sobran ${formatearColones(cierreHecho.diferencia)}` }}</p>
+              <p class="text-2xl font-extrabold" :class="cierreHecho.diferencia === 0 ? 'text-green-800' : 'text-amber-800'">{{ cierreHecho.diferencia === 0 ? 'La caja cuadra exacto' : cierreHecho.diferencia < 0 ? `Faltan ${formatearColones(-cierreHecho.diferencia)}` : `Sobran ${formatearColones(cierreHecho.diferencia)}` }}</p>
               <p class="mt-1 text-lg text-slate-700">Debía haber {{ formatearColones(cierreHecho.efectivoEsperado) }} · usted contó {{ formatearColones(cierreHecho.efectivoContado) }}</p>
               <div v-if="cierreHecho.mediosContados" class="mt-3 space-y-1 text-base text-slate-800">
                 <p v-for="m in OTROS_MEDIOS" :key="m"><b>{{ ETIQUETA[m] }}:</b> voucher/SINPE {{ formatearColones(cierreHecho.mediosContados[m] ?? 0) }} · sistema {{ formatearColones(cierreHecho.mediosEsperados?.[m] ?? 0) }}</p>
               </div>
               <p v-if="cierreHecho.diferencia !== 0" class="mt-2 text-base font-semibold text-amber-900">La administración verá esta diferencia. Si sabe por qué pasó, avísele.</p>
             </div>
-            <button type="button" class="mt-4 w-full rounded-2xl bg-slate-800 py-4 text-xl font-extrabold text-white hover:bg-slate-900" @click="panel = ''; cierreHecho = null">LISTO</button>
+            <button type="button" class="mt-3 w-full rounded-xl bg-slate-800 py-3 text-base font-extrabold text-white hover:bg-slate-900" @click="panel = ''; cierreHecho = null">LISTO</button>
           </template>
         </template>
 

@@ -27,9 +27,10 @@ import { LibroTiendaController } from './libro-tienda/libro-tienda.controller.js
 import { PosGasto, PosDeposito, TiendaAsiento, TiendaAsientoLinea } from './libro-tienda/libro-tienda.entities.js';
 import { CuentaBancaria } from '../pagos/cuenta-bancaria.entity.js';
 import { ClientesModule } from '../clientes/clientes.module.js';
+import { ProveedoresModule } from '../proveedores/proveedores.module.js';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([PosVenta, PosVentaLinea, PosPago, PosCaja, PosConfiguracion, OrdenTienda, OrdenTiendaLinea, OrdenTiendaEvento, PosTiendaPerfil, Ubicacion, Usuario, TiendaAsiento, TiendaAsientoLinea, PosGasto, PosDeposito, CuentaBancaria]), InventarioModule, ContabilidadModule, ConfiguracionModule, TraspasosModule, ClientesModule],
+  imports: [TypeOrmModule.forFeature([PosVenta, PosVentaLinea, PosPago, PosCaja, PosConfiguracion, OrdenTienda, OrdenTiendaLinea, OrdenTiendaEvento, PosTiendaPerfil, Ubicacion, Usuario, TiendaAsiento, TiendaAsientoLinea, PosGasto, PosDeposito, CuentaBancaria]), InventarioModule, ContabilidadModule, ConfiguracionModule, TraspasosModule, ClientesModule, ProveedoresModule],
   providers: [PosService, OrdenesTiendaService, PruebasPosService, EspejoPruebaService, AjustesTiendaService, PerfilesTiendaService, LibroTiendaService],
   controllers: [PosController, LibroTiendaController],
   exports: [PosService],

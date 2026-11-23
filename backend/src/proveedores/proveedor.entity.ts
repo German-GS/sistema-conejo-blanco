@@ -1,4 +1,5 @@
-import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, CreateDateColumn, Entity, JoinColumn, ManyToOne, PrimaryGeneratedColumn, type Relation } from 'typeorm';
+import { Ubicacion } from '../ubicaciones/ubicacion.entity.js';
 
 // Proveedor de la empresa (mercadería, servicios, gastos). Administración lo registra y lo modifica; no se borra:
 // se desactiva para no perder el historial de compras y gastos que lo usaron.
@@ -31,6 +32,14 @@ export class Proveedor {
 
   @Column({ type: 'varchar', length: 255, nullable: true })
   notas: string | null;
+
+  // Tienda a la que pertenece (solo la ve esa tienda). Null = proveedor general de la empresa.
+  @ManyToOne(() => Ubicacion, { onDelete: 'RESTRICT', nullable: true })
+  @JoinColumn({ name: 'ubicacion_id' })
+  ubicacion: Relation<Ubicacion> | null;
+
+  @Column({ type: 'uuid', name: 'ubicacion_id', nullable: true })
+  ubicacionId: string | null;
 
   @Column({ type: 'boolean', default: true })
   activo: boolean;

@@ -10,9 +10,11 @@ const limpio = (t?: string | null): string | null => (t === undefined || t === n
 export class ProveedoresService {
   constructor(@InjectRepository(Proveedor) private readonly repo: Repository<Proveedor>) {}
 
-  async listar(f: { buscar?: string; inactivos?: boolean }): Promise<Proveedor[]> {
-    const qb = this.repo.createQueryBuilder('p').orderBy('p.nombre', 'ASC').limit(1000);
+  async listar(f: { buscar?: string; inactivos?: boolean; ubicacionId?: string; generales?: boolean }): Promise<Proveedor[]> {
+    const qb = this.repo.createQueryBuilder('p').leftJoinAndSelect('p.ubicacion', 'u').orderBy('p.nombre', 'ASC').limit(1000);
     if (!f.inactivos) qb.andWhere('p.activo = true');
+    if (f.ubicacionId) qb.andWhere('p.ubicacion_id = :u', { u: f.ubicacionId });
+    if (f.generales) qb.andWhere('p.ubicacion_id IS NULL');
     const t = f.buscar?.trim();
     if (t) qb.andWhere('(p.nombre ILIKE :t OR p.cedula ILIKE :t OR p.contacto ILIKE :t)', { t: `%${t}%` });
     return qb.getMany();
@@ -31,13 +33,15 @@ export class ProveedoresService {
     if (await qb.getCount()) throw new BadRequestException('Ya hay un proveedor con esa cédula.');
   }
 
-  async crear(dto: CrearProveedorDto): Promise<Proveedor> {
+  async crear(dto: CrearProveedorDto, ubicacionId?: string | null): Promise<Proveedor> {
     const cedula = limpio(dto.cedula);
     await this.cedulaLibre(cedula);
+    const ubicacion = ubicacionId !== undefined ? ubicacionId : (dto.ubicacionId ?? null);
     return this.repo.save(
       this.repo.create({
         nombre: dto.nombre.trim(),
         cedula,
+        ubicacionId: ubicacion,
         contacto: limpio(dto.contacto),
         telefono: limpio(dto.telefono),
         email: limpio(dto.email),
@@ -62,6 +66,7 @@ export class ProveedoresService {
       direccion: dto.direccion !== undefined ? limpio(dto.direccion) : p.direccion,
       condicionesPago: dto.condicionesPago !== undefined ? limpio(dto.condicionesPago) : p.condicionesPago,
       notas: dto.notas !== undefined ? limpio(dto.notas) : p.notas,
+      ubicacionId: dto.ubicacionId !== undefined ? dto.ubicacionId : p.ubicacionId,
       activo: dto.activo !== undefined ? dto.activo : p.activo,
     });
     return this.repo.save(p);

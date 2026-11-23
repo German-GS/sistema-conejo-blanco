@@ -23,7 +23,8 @@ import { AjustesTiendaService } from './ajustes-tienda.service.js';
 import { PerfilesTiendaService } from './perfiles-tienda.service.js';
 import { EspejoPruebaService } from './espejo-prueba.service.js';
 import { ClientesService } from '../clientes/clientes.service.js';
-import type { RegistrarClientePosDto } from './dto/pos.dto.js';
+import type { RegistrarClientePosDto, RegistrarProveedorPosDto } from './dto/pos.dto.js';
+import { ProveedoresService } from '../proveedores/proveedores.service.js';
 import { LibroTiendaService } from './libro-tienda/libro-tienda.service.js';
 import { CUENTA_TIENDA, type LineaTienda } from './libro-tienda/cuentas-tienda.js';
 import { ActividadTiendaService } from '../actividad-tienda/actividad-tienda.service.js';
@@ -74,6 +75,7 @@ export class PosService {
     private readonly actividad: ActividadTiendaService,
     private readonly libro: LibroTiendaService,
     private readonly clientes: ClientesService,
+    private readonly proveedores: ProveedoresService,
     @InjectRepository(PosVenta) private readonly ventaRepo: Repository<PosVenta>,
     @InjectRepository(PosCaja) private readonly cajaRepo: Repository<PosCaja>,
     @InjectRepository(PosConfiguracion) private readonly configRepo: Repository<PosConfiguracion>,
@@ -95,6 +97,18 @@ export class PosService {
     if (usuario.rol !== Rol.ENCARGADO_TIENDA) return todas;
     const u = await this.usuarioRepo.findOne({ where: { id: usuario.id }, select: { id: true, ubicacionId: true } });
     return todas.filter((t) => t.id === u?.ubicacionId);
+  }
+
+  // Proveedores de la tienda: solo los que registró esa tienda.
+  async proveedoresTienda(usuario: { id: string; rol: string }, ubicacionId: string) {
+    await this.exigirTiendaPropia(usuario, ubicacionId);
+    return this.proveedores.listar({ ubicacionId });
+  }
+
+  async registrarProveedorTienda(usuario: { id: string; rol: string }, dto: RegistrarProveedorPosDto) {
+    await this.exigirTiendaPropia(usuario, dto.ubicacionId);
+    const p = await this.proveedores.crear(dto, dto.ubicacionId);
+    return { id: p.id, nombre: p.nombre, cedula: p.cedula, condicionesPago: p.condicionesPago };
   }
 
   // Alta de un cliente desde la caja. Si la cédula ya existe, se pide buscarlo en vez de duplicarlo.
@@ -160,6 +174,8 @@ export class PosService {
       ordenesRecientes: recientes,
       promoMinimoPares: PROMO_MINIMO_PARES,
       clientes,
+      // Proveedores de esta tienda (para escogerlos en un gasto, también sin internet).
+      proveedores: await this.dataSource.query(`SELECT id, nombre, cedula, condiciones_pago AS "condicionesPago" FROM proveedores WHERE activo AND ubicacion_id = $1 ORDER BY nombre`, [ubicacionId]),
       // Cuentas bancarias a donde se pueden llevar los depósitos (la caja general no cuenta).
       bancos: await this.dataSource.query(`SELECT id, nombre FROM cuentas_bancarias WHERE activa AND NOT es_caja ORDER BY nombre`),
       variantes,

@@ -7,6 +7,10 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.33.1 — 23 nov 2026 — Proveedores por tienda, desde la caja
+- **Proveedores desde la caja.** En la caja, el botón «Proveedores» muestra los proveedores de la tienda y permite registrar uno nuevo (nombre, cédula, teléfono y condiciones de pago). Al registrar un gasto, el proveedor se escoge de esa lista.
+- **Solo de esa tienda.** Cada proveedor registrado desde la caja pertenece a esa tienda: solo lo ve ella. Administración puede crear proveedores generales (para toda la empresa) o de una tienda, y filtrarlos por alcance. La cédula no se repite.
+
 ## 1.33.0 — 23 nov 2026 — Administración de proveedores y desplegables uniformes
 - **Proveedores.** Nueva pantalla en el panel (menú Proveedores, junto a Clientes): lista con búsqueda, alta, modificación y exportación a Excel (CSV). Cada proveedor tiene nombre, cédula, persona de contacto, teléfono, correo, dirección, condiciones de pago y notas. La cédula no se repite. Un proveedor se desactiva en vez de borrarse, para conservar el historial. Permiso nuevo «proveedores.gestionar» (administración, gerencia y sistema lo tienen; el contador, en cuentas nuevas).
 - **Desplegables.** Todos los menús desplegables de la aplicación tienen el mismo aspecto que los campos de texto, sin la negrita que heredaban de la etiqueta.

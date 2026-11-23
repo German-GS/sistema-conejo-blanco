@@ -1,6 +1,11 @@
-import { IsBoolean, IsEmail, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsBoolean, IsEmail, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
 
 export class CrearProveedorDto {
+  // Solo administración puede escoger la tienda; quien registra desde la caja siempre usa la suya.
+  @IsOptional()
+  @IsUUID()
+  ubicacionId?: string | null;
+
   @IsString()
   @MinLength(2)
   @MaxLength(160)
@@ -44,6 +49,10 @@ export class CrearProveedorDto {
 
 // En una modificación todos los campos son opcionales: se cambia solo lo que viene.
 export class ActualizarProveedorDto {
+  @IsOptional()
+  @IsUUID()
+  ubicacionId?: string | null;
+
   @IsOptional()
   @IsString()
   @MinLength(2)

@@ -321,6 +321,17 @@ export async function registrarClienteCaja(datos) {
   return c;
 }
 
+// Registra un proveedor desde la caja (solo de esta tienda). Necesita internet.
+export async function registrarProveedorCaja(datos) {
+  if (!navigator.onLine || !pos.enLinea) throw new Error('Para registrar un proveedor necesita internet. Espere a que vuelva la conexión.');
+  const p = await api.post('/pos/proveedores', { ubicacionId: pos.tienda.id, ...datos });
+  if (pos.catalogo) {
+    pos.catalogo.proveedores = [...(pos.catalogo.proveedores ?? []), { id: p.id, nombre: p.nombre, cedula: p.cedula, condicionesPago: p.condicionesPago }].sort((a, b) => a.nombre.localeCompare(b.nombre));
+    await dbPut('kv', JSON.parse(JSON.stringify(pos.catalogo)), 'catalogo');
+  }
+  return p;
+}
+
 // Registra un gasto o un depósito en el servidor (necesita internet) y lo recuerda en la terminal para el cierre.
 export async function registrarMovimiento(tipo, datos) {
   if (!pos.caja) throw new Error('Abra la caja antes de registrar un gasto o un depósito.');

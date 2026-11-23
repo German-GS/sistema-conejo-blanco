@@ -14,8 +14,8 @@ export class ProveedoresController {
   constructor(private readonly proveedores: ProveedoresService) {}
 
   @Get()
-  listar(@Query('buscar') buscar?: string, @Query('inactivos') inactivos?: string) {
-    return this.proveedores.listar({ buscar, inactivos: inactivos === '1' });
+  listar(@Query('buscar') buscar?: string, @Query('inactivos') inactivos?: string, @Query('ubicacionId') ubicacionId?: string, @Query('generales') generales?: string) {
+    return this.proveedores.listar({ buscar, inactivos: inactivos === '1', ubicacionId: ubicacionId || undefined, generales: generales === '1' });
   }
 
   @Post()

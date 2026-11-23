@@ -15,7 +15,7 @@ import { PruebasPosService } from './pruebas-pos.service.js';
 import { PerfilesTiendaService } from './perfiles-tienda.service.js';
 import { Req } from '@nestjs/common';
 import type { Request } from 'express';
-import { RegistrarClientePosDto, ActualizarPerfilTiendaDto, ActualizarPosConfigDto, AnularPosVentaDto, EstadoOrdenDto, NotaOrdenDto, RecibirTiendaDto, RevisarOrdenDto, SincronizarPosDto } from './dto/pos.dto.js';
+import { RegistrarClientePosDto, RegistrarProveedorPosDto, ActualizarPerfilTiendaDto, ActualizarPosConfigDto, AnularPosVentaDto, EstadoOrdenDto, NotaOrdenDto, RecibirTiendaDto, RevisarOrdenDto, SincronizarPosDto } from './dto/pos.dto.js';
 
 @Modulo('pos')
 @Controller('pos')
@@ -42,6 +42,21 @@ export class PosController {
   @RequireRole(Rol.ENCARGADO_TIENDA, Rol.ADMINISTRACION)
   catalogo(@Param('ubicacionId', ParseUUIDPipe) ubicacionId: string, @CurrentUser() usuario: UsuarioAutenticado) {
     return this.pos.catalogo(usuario, ubicacionId);
+  }
+
+  // Proveedores de la tienda (desde la caja): la tienda ve y registra solo los suyos.
+  @Get('proveedores')
+  @UseGuards(RolesGuard)
+  @RequireRole(Rol.ENCARGADO_TIENDA, Rol.ADMINISTRACION)
+  proveedoresTienda(@Query('ubicacionId', ParseUUIDPipe) ubicacionId: string, @CurrentUser() usuario: UsuarioAutenticado) {
+    return this.pos.proveedoresTienda(usuario, ubicacionId);
+  }
+
+  @Post('proveedores')
+  @UseGuards(RolesGuard)
+  @RequireRole(Rol.ENCARGADO_TIENDA, Rol.ADMINISTRACION)
+  registrarProveedorTienda(@Body() dto: RegistrarProveedorPosDto, @CurrentUser() usuario: UsuarioAutenticado) {
+    return this.pos.registrarProveedorTienda(usuario, dto);
   }
 
   // Alta de cliente desde la caja (sobre todo mayoristas). Quien vende puede registrarlo; el módulo de clientes lo sigue viendo igual.
