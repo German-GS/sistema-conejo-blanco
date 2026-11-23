@@ -108,6 +108,10 @@ export const useAuthStore = defineStore('auth', {
         return false;
       }
     },
+    // Pase firmado por el Panel Conejo (portal unificado): reemplaza correo, clave y TOTP.
+    async ingresarConPase(pase) {
+      this.iniciarSesion(await api.post('/auth/portal', { pase }));
+    },
     async loginDosPasos(ticket, codigo) {
       this.iniciarSesion(await api.post('/auth/login-2fa', { ticket, codigo }));
     },

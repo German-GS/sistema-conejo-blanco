@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { MEDIOS_POS } from '../pos-pago.entity.js';
+import { LISTAS_PRECIO } from '../precios-pos.js';
 
 export class PosLineaDto {
   @IsUUID()
@@ -20,6 +21,11 @@ export class PosLineaDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   descuento?: number;
+
+  // Lista con que la terminal cobró la línea (detalle, promo o mayorista). Sin dato se toma como detalle.
+  @IsOptional()
+  @IsIn([...LISTAS_PRECIO])
+  lista?: string;
 }
 
 export class PosPagoDto {
@@ -62,6 +68,11 @@ export class PosVentaDto {
   @IsOptional()
   @IsUUID()
   cajeroId?: string;
+
+  // Cliente del tiquete (si se eligió uno en la caja).
+  @IsOptional()
+  @IsUUID()
+  clienteId?: string;
 
   @IsOptional()
   @IsBoolean()
@@ -107,6 +118,16 @@ export class PosCajaDto {
   @Min(0)
   @Max(99_999_999)
   efectivoContado?: number;
+
+  // Conteo por denominación (billetes y monedas). Si viene, el efectivo contado es la suma de este conteo.
+  @IsOptional()
+  @IsObject()
+  desgloseContado?: Record<string, number>;
+
+  // Tarjeta, SINPE y transferencia contados (voucher y SINPE recibidos).
+  @IsOptional()
+  @IsObject()
+  mediosContados?: Record<string, number>;
 
   @IsOptional()
   @IsString()

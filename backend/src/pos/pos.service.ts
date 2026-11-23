@@ -24,6 +24,8 @@ import { PerfilesTiendaService } from './perfiles-tienda.service.js';
 import { EspejoPruebaService } from './espejo-prueba.service.js';
 import { ActividadTiendaService } from '../actividad-tienda/actividad-tienda.service.js';
 import { redondear } from '../common/utils/dinero.util.js';
+import { Cliente } from '../clientes/cliente.entity.js';
+import { PROMO_MINIMO_PARES, type ListaPrecio, type PreciosVariante, pisoRebajo, precioDeLista } from './precios-pos.js';
 import { hoyISO } from '../common/utils/fecha.util.js';
 
 const REFERENCIA = 'pos_venta';
@@ -33,6 +35,15 @@ const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 
 export const numeroTexto = (codigoTienda: string, numero: number): string => `${codigoTienda}-${String(numero).padStart(6, '0')}`;
 
+// Los precios de lista de una variante como números, para las reglas de precio (ver precios-pos.ts).
+const aPrecios = (v: VarianteProducto): PreciosVariante => ({
+  precioTienda: v.precioTienda === null ? null : Number(v.precioTienda),
+  precioTienda2: v.precioTienda2 === null ? null : Number(v.precioTienda2),
+  precioTienda3: v.precioTienda3 === null ? null : Number(v.precioTienda3),
+  aplicaPromo: v.aplicaPromo,
+  aplicaMayorista: v.aplicaMayorista,
+});
+
 export interface ResultadoVentaSync {
   id: string;
   estado: 'ok' | 'duplicada' | 'error';
@@ -40,6 +51,9 @@ export interface ResultadoVentaSync {
   mensaje?: string;
 }
 
+
+// Billetes y monedas de colones (el conteo al cerrar la caja se hace con estos valores).
+export const DENOMINACIONES_CRC = [50000, 20000, 10000, 5000, 2000, 1000, 500, 100, 50, 25, 10, 5];
 @Injectable()
 export class PosService {
   private readonly logger = new Logger(PosService.name);
@@ -90,11 +104,12 @@ export class PosService {
     const modoPrueba = (await this.obtenerConfig()).modoPrueba;
     // Con el modo de prueba encendido la caja muestra solo la copia de prueba: si esta tienda aún no la tiene, se crea ahora.
     if (modoPrueba) await this.espejo.asegurarDeTienda(ubicacionId, usuario.id);
-    const [variantes, ultimo, , cfg, ultimaOrden, recientes] = await Promise.all([
+    const [variantes, ultimo, clientes, cfg, ultimaOrden, recientes] = await Promise.all([
       this.dataSource.query(
-        `SELECT v.id AS "varianteId", p.codigo, p.nombre, v.color, v.precio_tienda::float8 AS precio, COALESCE(v.codigo_barras, ov.codigo_barras) AS "codigoBarras",
+        `SELECT v.id AS "varianteId", p.id AS "productoId", p.codigo, p.nombre, v.color, v.precio_tienda::float8 AS precio, v.precio_tienda_2::float8 AS precio2, v.precio_tienda_3::float8 AS precio3,
+                v.aplica_promo AS "aplicaPromo", v.aplica_mayorista AS "aplicaMayorista", COALESCE(v.codigo_barras, ov.codigo_barras) AS "codigoBarras",
                 p.descripcion, (SELECT f.url FROM producto_fotos f WHERE f.producto_id = p.id ORDER BY f.creado_en LIMIT 1) AS foto,
-                p.es_prueba AS prueba, (p.ubicacion_exclusiva_id IS NOT NULL) AS exclusivo, COALESCE(s.cantidad, 0)::int AS stock, COALESCE(s.stock_minimo, 0)::int AS minimo,
+                p.es_prueba AS prueba, (p.ubicacion_exclusiva_id IS NOT NULL) AS exclusivo, v.rebajo_max_pct AS "rebajoMaxPct", CEIL(COALESCE(s.costo_promedio, v.costo, 0))::float8 AS piso, COALESCE(s.cantidad, 0)::int AS stock, COALESCE(s.stock_minimo, 0)::int AS minimo,
                 COALESCE((SELECT SUM(sb.cantidad) FROM stock_ubicaciones sb JOIN ubicaciones ub ON ub.id = sb.ubicacion_id WHERE sb.variante_id = v.id AND ub.tipo = 'bodega_distribucion' AND ub.activa), 0)::int AS bodega
          FROM variantes_producto v JOIN productos p ON p.id = v.producto_id
          LEFT JOIN variantes_producto ov ON ov.id = v.copia_de_id
@@ -105,7 +120,8 @@ export class PosService {
         [ubicacionId, modoPrueba],
       ),
       this.dataSource.query('SELECT COALESCE(MAX(numero), 0)::int AS n FROM pos_ventas WHERE ubicacion_id = $1', [ubicacionId]),
-      Promise.resolve(null),
+      // Clientes activos para elegir en la caja (sin correo ni teléfono: la caja solo necesita nombre y cédula).
+      this.dataSource.query('SELECT id, nombre, cedula, es_mayorista AS "esMayorista" FROM clientes WHERE activo ORDER BY nombre'),
       this.obtenerConfig(),
       this.dataSource.query('SELECT COALESCE(MAX(numero), 0)::int AS n FROM pos_ordenes WHERE ubicacion_id = $1', [ubicacionId]),
       this.ordenes.recientes(ubicacionId),
@@ -119,6 +135,8 @@ export class PosService {
       ultimoNumero: ultimo[0].n,
       ultimoNumeroOrden: ultimaOrden[0].n,
       ordenesRecientes: recientes,
+      promoMinimoPares: PROMO_MINIMO_PARES,
+      clientes,
       variantes,
     };
   }
@@ -218,6 +236,18 @@ export class PosService {
   }
 
   private async guardarCierre(c: PosCajaDto): Promise<void> {
+    // Conteo por denominación: solo valores de colones válidos y cantidades enteras; el total es la suma del conteo.
+    let desglose: Record<string, number> | null = null;
+    let contadoPorDesglose: number | null = null;
+    if (c.desgloseContado) {
+      desglose = {};
+      for (const [valor, cantidad] of Object.entries(c.desgloseContado)) {
+        if (!DENOMINACIONES_CRC.includes(Number(valor))) throw new BadRequestException(`«${valor}» no es una denominación válida.`);
+        if (!Number.isInteger(cantidad) || cantidad < 0 || cantidad > 100000) throw new BadRequestException(`La cantidad de ₡${valor} no es válida.`);
+        if (cantidad > 0) desglose[valor] = cantidad;
+      }
+      contadoPorDesglose = redondear(Object.entries(desglose).reduce((a, [v, n]) => a + Number(v) * n, 0));
+    }
     if (!c.cerradaEn) return;
     const caja = await this.cajaRepo.findOneBy({ id: c.id });
     if (!caja) throw new NotFoundException('La caja no existe.');
@@ -228,11 +258,31 @@ export class PosService {
       [c.id],
     );
     const esperado = redondear(Number(caja.fondoInicial) + Number(efectivo));
-    const contado = redondear(c.efectivoContado ?? esperado);
+    const contado = redondear(contadoPorDesglose ?? c.efectivoContado ?? esperado);
+    // Otros medios: lo que suma el sistema en cada uno y lo que se contó del voucher / SINPE.
+    const porMedio: Array<{ medio: string; total: string }> = await this.dataSource.query(
+      `SELECT p.medio, COALESCE(SUM(p.monto), 0)::text AS total FROM pos_pagos p JOIN pos_ventas v ON v.id = p.venta_id
+       WHERE v.caja_id = $1 AND v.estado = 'vigente' AND NOT v.es_prueba AND p.medio <> 'efectivo' GROUP BY p.medio`,
+      [c.id],
+    );
+    const mediosEsperados: Record<string, number> = { tarjeta: 0, sinpe: 0, transferencia: 0 };
+    for (const f of porMedio) mediosEsperados[f.medio] = redondear(Number(f.total));
+    let mediosContados: Record<string, number> | null = null;
+    if (c.mediosContados) {
+      mediosContados = {};
+      for (const [medio, monto] of Object.entries(c.mediosContados)) {
+        if (!['tarjeta', 'sinpe', 'transferencia'].includes(medio)) throw new BadRequestException(`«${medio}» no es un medio de pago que se cuente aparte.`);
+        if (!(Number(monto) >= 0)) throw new BadRequestException(`El monto de ${medio} no es válido.`);
+        mediosContados[medio] = redondear(Number(monto));
+      }
+    }
     await this.cajaRepo.update(c.id, {
       cerradaEn: new Date(c.cerradaEn),
       efectivoEsperado: esperado.toFixed(2),
       efectivoContado: contado.toFixed(2),
+      desgloseContado: desglose,
+      mediosContados,
+      mediosEsperados,
       diferencia: redondear(contado - esperado).toFixed(2),
       notas: c.notas ?? caja.notas,
     });
@@ -262,13 +312,55 @@ export class PosService {
     const esPrueba = pruebas > 0;
     // Costo de la tienda (promedio de lo recibido a costo especial); sin dato, el costo del producto.
     const costosTienda = new Map((await manager.find(StockUbicacion, { where: { ubicacionId: tienda.id, varianteId: In(v.lineas.map((l) => l.varianteId)) } })).map((s) => [s.varianteId, s.costoPromedio]));
+    // Cliente del tiquete (mayorista o no). Si el cliente ya no existe, la venta queda sin cliente.
+    const cliente = v.clienteId ? await manager.findOne(Cliente, { where: { id: v.clienteId } }) : null;
+    const clienteMayorista = Boolean(cliente?.esMayorista);
+    // La promoción cuenta los pares de un mismo código (todos los colores juntos).
+    const paresPorCodigo = new Map<string, number>();
+    for (const l of v.lineas) {
+      const codigo = porId.get(l.varianteId)?.productoId;
+      if (codigo) paresPorCodigo.set(codigo, (paresPorCodigo.get(codigo) ?? 0) + l.cantidad);
+    }
     const lineas = v.lineas.map((l) => {
       const variante = porId.get(l.varianteId);
       if (!variante) throw new BadRequestException('Un producto del tiquete ya no existe en el catálogo.');
       const bruto = redondear(l.precioUnitario * l.cantidad);
       const descuento = redondear(Math.min(l.descuento ?? 0, bruto));
-      return { l, variante, bruto, descuento, subtotal: redondear(bruto - descuento), costo: costosTienda.get(variante.id) ?? variante.costo };
+      // Lista con que se cobró: la que mandó la terminal (sin dato, la que corresponde al tiquete).
+      const lista = (l.lista ?? 'detalle') as ListaPrecio;
+      return { l, variante, bruto, descuento, subtotal: redondear(bruto - descuento), costo: costosTienda.get(variante.id) ?? variante.costo, lista };
     });
+    // Precios cobrados: nunca por debajo del costo. Un rebajo (solo sobre el precio 1) respeta el máximo del producto y no baja
+    // del precio de promoción o mayorista. Las listas 2 y 3 no se rechazan por precio: si no coinciden con lo que el sistema
+    // espera (por ejemplo, cambió el precio sin internet) queda alerta para la oficina.
+    const rebajas: string[] = [];
+    const alertasLista: string[] = [];
+    for (const x of lineas) {
+      const cobrado = redondear(x.l.precioUnitario);
+      const etiqueta = `${x.variante.producto.codigo} ${x.variante.color}`.trim();
+      if (x.costo !== null && x.costo !== undefined && cobrado < Math.ceil(Number(x.costo)) - 0.001) {
+        throw new BadRequestException(`${etiqueta}: el precio (₡${cobrado}) está por debajo del mínimo permitido. No se puede vender así.`);
+      }
+      if (x.lista !== 'detalle') {
+        const precioLista = precioDeLista(aPrecios(x.variante), x.lista, clienteMayorista);
+        const nombreLista = x.lista === 'promo' ? 'promoción (precio 2)' : 'mayorista (precio 3)';
+        if (precioLista === null) alertasLista.push(`${etiqueta}: ${nombreLista} sin derecho (producto o cliente)`);
+        else if (x.lista === 'promo' && (paresPorCodigo.get(x.variante.productoId) ?? 0) < PROMO_MINIMO_PARES) alertasLista.push(`${etiqueta}: promoción con menos de ${PROMO_MINIMO_PARES} pares`);
+        else if (Math.abs(precioLista - cobrado) > 0.001) alertasLista.push(`${etiqueta}: cobrado ₡${cobrado} y la ${nombreLista} es ₡${precioLista}`);
+        continue;
+      }
+      const tienda = x.variante.precioTienda === null ? null : Number(x.variante.precioTienda);
+      if (tienda !== null && cobrado < tienda - 0.001) {
+        const exacto = ((tienda - cobrado) / tienda) * 100;
+        const pct = Math.round(exacto);
+        const maximo = x.variante.rebajoMaxPct ?? 0;
+        // Tolerancia de medio punto: el precio se redondea a colones.
+        if (exacto > maximo + 0.5) throw new BadRequestException(maximo === 0 ? `${etiqueta}: este producto no tiene rebajo en caja (precio de tienda ₡${tienda}).` : `${etiqueta}: el rebajo máximo para este producto es ${maximo} % (cobrado ${pct} %).`);
+        const minimo = pisoRebajo(aPrecios(x.variante), Math.ceil(Number(x.costo ?? 0)));
+        if (cobrado < minimo - 0.001) throw new BadRequestException(`${etiqueta}: un rebajo no puede bajar de ₡${minimo} (precio de promoción, mayorista o costo).`);
+        if (pct > 20) rebajas.push(`rebaja de ${pct} % en ${etiqueta}`);
+      }
+    }
     const subtotal = redondear(lineas.reduce((a, x) => a + x.bruto, 0));
     const descuento = redondear(lineas.reduce((a, x) => a + x.descuento, 0));
     const base = redondear(subtotal - descuento);
@@ -287,8 +379,8 @@ export class PosService {
       numero = n;
     }
     // Control de precios: la terminal cobra con el catálogo que tenía guardado; si el precio no coincide con el actual, queda marcado.
-    const distintos = lineas.filter((x) => x.variante.precioTienda === null || Math.abs(Number(x.variante.precioTienda) - redondear(x.l.precioUnitario)) > 0.001).length;
-    const alerta = distintos ? `${distintos} línea(s) con precio distinto al de tienda actual` : null;
+    const distintos = lineas.filter((x) => x.lista === 'detalle' && (x.variante.precioTienda === null || Math.abs(Number(x.variante.precioTienda) - redondear(x.l.precioUnitario)) > 0.001)).length;
+    const alerta = [distintos ? `${distintos} línea(s) con precio distinto al de tienda actual` : null, ...alertasLista, ...rebajas].filter(Boolean).join(' · ') || null;
     const cajeroId = await this.cajeroValido(v.cajeroId, usuarioId);
     const cajaId = v.cajaId && (await manager.exists(PosCaja, { where: { id: v.cajaId } })) ? v.cajaId : null;
 
@@ -307,6 +399,9 @@ export class PosService {
       creadaSinConexion: Boolean(v.sinConexion),
       esPrueba,
       alerta,
+      clienteId: cliente?.id ?? null,
+      clienteNombre: cliente ? cliente.nombre.slice(0, 160) : null,
+      clienteCedula: cliente ? cliente.cedula.slice(0, 40) : null,
       lineas: lineas.map((x) =>
         manager.create(PosVentaLinea, {
           varianteId: x.variante.id,
@@ -318,6 +413,8 @@ export class PosService {
           descuento: x.descuento.toFixed(2),
           subtotal: x.subtotal.toFixed(2),
           costoUnitario: x.costo,
+          precioTiendaVenta: x.variante.precioTienda ?? null,
+          lista: x.lista,
         }),
       ),
       pagos: v.pagos.map((p) =>
@@ -441,7 +538,7 @@ export class PosService {
     const [desde, hasta] = this.rango(f);
     const filas: Array<Record<string, unknown>> = await this.dataSource.query(
       `SELECT v.id, v.numero, u.codigo AS "tiendaCodigo", u.nombre AS tienda, to_char(v.fecha AT TIME ZONE '${ZONA}', 'YYYY-MM-DD HH24:MI') AS fecha,
-              us.nombre AS cajero, v.total::float8 AS total, v.estado, v.creada_sin_conexion AS "sinConexion", v.alerta, v.es_prueba AS prueba,
+              us.nombre AS cajero, v.cliente_nombre AS cliente, v.total::float8 AS total, v.estado, v.creada_sin_conexion AS "sinConexion", v.alerta, v.es_prueba AS prueba,
               (SELECT string_agg(DISTINCT p.medio, ', ' ORDER BY p.medio) FROM pos_pagos p WHERE p.venta_id = v.id) AS medios,
               (SELECT COALESCE(SUM(l.cantidad), 0)::int FROM pos_venta_lineas l WHERE l.venta_id = v.id) AS pares
        FROM pos_ventas v JOIN ubicaciones u ON u.id = v.ubicacion_id JOIN usuarios us ON us.id = v.cajero_id
@@ -454,12 +551,59 @@ export class PosService {
   }
 
   // Una fila por producto vendido: sirve para el informe de ventas en CSV (la lista de tiquetes solo trae los totales).
+  // Rebajas hechas en caja (precio cobrado menor que el de tienda vigente). Es para la oficina: quién, cuánto y qué tanto.
+  async rebajas(f: { desde?: string; hasta?: string; ubicacionId?: string; soloAlerta?: boolean }) {
+    const [desde, hasta] = this.rango(f);
+    const filas: Array<Record<string, unknown>> = await this.dataSource.query(
+      `SELECT u.codigo AS "tiendaCodigo", u.nombre AS tienda, v.numero, to_char(v.fecha AT TIME ZONE '${ZONA}', 'YYYY-MM-DD HH24:MI') AS fecha,
+              us.nombre AS cajero, p.codigo, va.color, l.cantidad::int AS cantidad, l.precio_tienda_venta::float8 AS "precioTienda",
+              l.precio_unitario::float8 AS precio, l.costo_unitario::float8 AS costo,
+              ROUND((1 - l.precio_unitario / NULLIF(l.precio_tienda_venta, 0)) * 100)::int AS "porcentaje"
+       FROM pos_venta_lineas l JOIN pos_ventas v ON v.id = l.venta_id JOIN ubicaciones u ON u.id = v.ubicacion_id JOIN usuarios us ON us.id = v.cajero_id
+       JOIN variantes_producto va ON va.id = l.variante_id JOIN productos p ON p.id = va.producto_id
+       WHERE v.estado = 'vigente' AND NOT v.es_prueba AND l.lista = 'detalle' AND l.precio_tienda_venta IS NOT NULL AND l.precio_unitario < l.precio_tienda_venta
+         AND ($1::text IS NULL OR to_char(v.fecha AT TIME ZONE '${ZONA}', 'YYYY-MM-DD') >= $1) AND ($2::text IS NULL OR to_char(v.fecha AT TIME ZONE '${ZONA}', 'YYYY-MM-DD') <= $2)
+         AND ($3::uuid IS NULL OR v.ubicacion_id = $3::uuid)
+         AND ($4::boolean = false OR (1 - l.precio_unitario / l.precio_tienda_venta) > 0.2)
+       ORDER BY "porcentaje" DESC, v.fecha DESC LIMIT 2000`,
+      [desde, hasta, f.ubicacionId || null, Boolean(f.soloAlerta)],
+    );
+    const montoRebajado = (x: Record<string, unknown>) => Math.round((Number(x.precioTienda) - Number(x.precio)) * Number(x.cantidad) * 100) / 100;
+    return filas.map((x) => ({ ...x, montoRebajado: montoRebajado(x), alerta: Number(x.porcentaje) > 20 }));
+  }
+
+  // Resumen por tienda para la oficina: ventas, costo, utilidad bruta y rebajas. Solo lo que se vendió en caja (no incluye gastos de la tienda).
+  async resumenTiendas(f: { desde?: string; hasta?: string }) {
+    const [desde, hasta] = this.rango(f);
+    const filas: Array<Record<string, unknown>> = await this.dataSource.query(
+      `SELECT u.codigo, u.nombre AS tienda,
+              COUNT(DISTINCT v.id)::int AS tiquetes,
+              COALESCE(SUM(l.cantidad), 0)::int AS pares,
+              COALESCE(SUM(l.subtotal), 0)::float8 AS ventas,
+              COALESCE(SUM(l.cantidad * COALESCE(l.costo_unitario, 0)), 0)::float8 AS costo,
+              COALESCE(SUM(CASE WHEN l.precio_tienda_venta IS NOT NULL AND l.precio_unitario < l.precio_tienda_venta
+                  THEN (l.precio_tienda_venta - l.precio_unitario) * l.cantidad ELSE 0 END), 0)::float8 AS rebajado,
+              COUNT(*) FILTER (WHERE l.precio_tienda_venta IS NOT NULL AND l.precio_unitario < l.precio_tienda_venta)::int AS "lineasRebajadas"
+       FROM pos_ventas v JOIN ubicaciones u ON u.id = v.ubicacion_id JOIN pos_venta_lineas l ON l.venta_id = v.id
+       WHERE v.estado = 'vigente' AND NOT v.es_prueba
+         AND ($1::text IS NULL OR to_char(v.fecha AT TIME ZONE '${ZONA}', 'YYYY-MM-DD') >= $1) AND ($2::text IS NULL OR to_char(v.fecha AT TIME ZONE '${ZONA}', 'YYYY-MM-DD') <= $2)
+       GROUP BY u.codigo, u.nombre ORDER BY u.nombre`,
+      [desde, hasta],
+    );
+    return filas.map((x) => {
+      const ventas = Number(x.ventas), costo = Number(x.costo);
+      const utilidad = Math.round((ventas - costo) * 100) / 100;
+      return { ...x, utilidadBruta: utilidad, margen: ventas > 0 ? Math.round((utilidad / ventas) * 1000) / 10 : 0 };
+    });
+  }
+
   async lineasParaInforme(f: { desde?: string; hasta?: string; ubicacionId?: string; pruebas?: boolean }) {
     const [desde, hasta] = this.rango(f);
     const filas: Array<Record<string, unknown>> = await this.dataSource.query(
       `SELECT u.codigo AS "tiendaCodigo", v.numero, to_char(v.fecha AT TIME ZONE '${ZONA}', 'YYYY-MM-DD') AS fecha, to_char(v.fecha AT TIME ZONE '${ZONA}', 'HH24:MI') AS hora,
               u.nombre AS tienda, us.nombre AS cajero, v.estado, v.es_prueba AS prueba, v.creada_sin_conexion AS "sinConexion",
               p.codigo, p.nombre AS producto, va.color, l.cantidad::int AS cantidad, l.precio_unitario::float8 AS precio, l.subtotal::float8 AS subtotal, v.total::float8 AS "totalTiquete",
+              l.lista, v.cliente_nombre AS cliente, v.cliente_cedula AS "clienteCedula",
               (SELECT string_agg(DISTINCT pg.medio, ', ' ORDER BY pg.medio) FROM pos_pagos pg WHERE pg.venta_id = v.id) AS medios
        FROM pos_venta_lineas l JOIN pos_ventas v ON v.id = l.venta_id JOIN ubicaciones u ON u.id = v.ubicacion_id JOIN usuarios us ON us.id = v.cajero_id
        JOIN variantes_producto va ON va.id = l.variante_id JOIN productos p ON p.id = va.producto_id
@@ -480,6 +624,7 @@ export class PosService {
       numeroTexto: numeroTexto(venta.ubicacion.codigo, venta.numero),
       tienda: venta.ubicacion.nombre,
       cajero: venta.cajero.nombre,
+      cliente: venta.clienteNombre ? { nombre: venta.clienteNombre, cedula: venta.clienteCedula } : null,
       fecha: venta.fecha,
       estado: venta.estado,
       motivoAnulacion: venta.motivoAnulacion,
@@ -490,7 +635,7 @@ export class PosService {
       redondeo: venta.redondeo,
       total: venta.total,
       sinConexion: venta.creadaSinConexion,
-      lineas: venta.lineas.map((l) => ({ codigo: l.codigo, descripcion: l.descripcion, color: l.color, cantidad: l.cantidad, precioUnitario: l.precioUnitario, descuento: l.descuento, subtotal: l.subtotal })),
+      lineas: venta.lineas.map((l) => ({ codigo: l.codigo, descripcion: l.descripcion, color: l.color, cantidad: l.cantidad, precioUnitario: l.precioUnitario, descuento: l.descuento, subtotal: l.subtotal, lista: l.lista })),
       pagos: venta.pagos.map((p) => ({ medio: p.medio, monto: p.monto, referencia: p.referencia, recibido: p.recibido, vuelto: p.vuelto })),
     };
   }
@@ -522,7 +667,7 @@ export class PosService {
     return this.dataSource.query(
       `SELECT c.id, u.nombre AS tienda, us.nombre AS cajero, to_char(c.abierta_en AT TIME ZONE '${ZONA}', 'YYYY-MM-DD HH24:MI') AS "abiertaEn",
               to_char(c.cerrada_en AT TIME ZONE '${ZONA}', 'YYYY-MM-DD HH24:MI') AS "cerradaEn", c.fondo_inicial::float8 AS "fondoInicial",
-              c.efectivo_esperado::float8 AS "efectivoEsperado", c.efectivo_contado::float8 AS "efectivoContado", c.diferencia::float8 AS diferencia, c.notas,
+              c.efectivo_esperado::float8 AS "efectivoEsperado", c.efectivo_contado::float8 AS "efectivoContado", c.desglose_contado AS "desgloseContado", c.medios_contados AS "mediosContados", c.medios_esperados AS "mediosEsperados", c.diferencia::float8 AS diferencia, c.notas,
               (SELECT COALESCE(SUM(v.total), 0)::float8 FROM pos_ventas v WHERE v.caja_id = c.id AND v.estado = 'vigente' AND NOT v.es_prueba) AS ventas
        FROM pos_cajas c JOIN ubicaciones u ON u.id = c.ubicacion_id JOIN usuarios us ON us.id = c.cajero_id
        WHERE ($1::text IS NULL OR to_char(c.abierta_en AT TIME ZONE '${ZONA}', 'YYYY-MM-DD') >= $1) AND ($2::text IS NULL OR to_char(c.abierta_en AT TIME ZONE '${ZONA}', 'YYYY-MM-DD') <= $2)

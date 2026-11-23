@@ -50,6 +50,10 @@ export class Cliente {
   @Column({ type: 'boolean', default: true })
   activo: boolean;
 
+  // Cliente mayorista: en la caja compra al precio 3 de cada producto que lo tenga marcado, a cualquier cantidad.
+  @Column({ type: 'boolean', name: 'es_mayorista', default: false })
+  esMayorista: boolean;
+
   // Descuento por defecto para este cliente (0-100), a criterio de
   // administración — ej. un cliente que compra mucho siempre recibe 10%.
   // Nulo = sin descuento asignado. Se aplica como sugerencia al armar el

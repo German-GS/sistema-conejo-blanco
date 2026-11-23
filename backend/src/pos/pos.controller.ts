@@ -60,6 +60,20 @@ export class PosController {
     return this.pos.listar({ desde: q.desde, hasta: q.hasta, ubicacionId: q.ubicacionId, estado: q.estado, pruebas: q.pruebas === '1' });
   }
 
+  @Get('rebajas')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions(Permiso.POS_VER)
+  rebajas(@Query() q: Record<string, string>) {
+    return this.pos.rebajas({ desde: q.desde, hasta: q.hasta, ubicacionId: q.ubicacionId, soloAlerta: q.soloAlerta === '1' });
+  }
+
+  @Get('resumen-tiendas')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions(Permiso.POS_VER)
+  resumenTiendas(@Query() q: Record<string, string>) {
+    return this.pos.resumenTiendas({ desde: q.desde, hasta: q.hasta });
+  }
+
   @Get('ventas/lineas')
   @UseGuards(PermissionsGuard)
   @RequirePermissions(Permiso.POS_VER)

@@ -295,9 +295,22 @@ export function efectivoEsperado(caja = pos.caja) {
   return redondear(caja.fondoInicial + efectivo);
 }
 
-export async function cerrarCaja(efectivoContado, notas) {
+// Billetes y monedas de colones, en el orden en que se cuentan.
+export const BILLETES = [50000, 20000, 10000, 5000, 2000, 1000];
+export const MONEDAS = [500, 100, 50, 25, 10, 5];
+
+// Medios que no son efectivo: se cuentan del voucher del datáfono y de los SINPE/transferencias recibidos.
+export const OTROS_MEDIOS = ['tarjeta', 'sinpe', 'transferencia'];
+
+// desglose: { valor: cantidad } de billetes y monedas. El efectivo contado es la suma del conteo.
+// otros: { tarjeta, sinpe, transferencia } lo que dicen el voucher y los SINPE (lo que se cuente de cada medio).
+export async function cerrarCaja(desglose, notas, otros = {}) {
   if (!pos.caja) throw new Error('No hay una caja abierta.');
-  const caja = { ...pos.caja, cerradaEn: new Date().toISOString(), efectivoContado: redondear(efectivoContado), efectivoEsperado: efectivoEsperado(), notas: notas?.trim() || undefined, cierreEnviado: false };
+  const limpio = Object.fromEntries(Object.entries(desglose).map(([v, n]) => [v, Math.max(0, Math.round(Number(n) || 0))]).filter(([, n]) => n > 0));
+  const efectivoContado = redondear(Object.entries(limpio).reduce((a, [v, n]) => a + Number(v) * n, 0));
+  const mediosContados = Object.fromEntries(OTROS_MEDIOS.filter((m) => otros[m] !== undefined && otros[m] !== '').map((m) => [m, redondear(Number(otros[m]) || 0)]));
+  const mediosEsperados = Object.fromEntries(OTROS_MEDIOS.map((m) => [m, resumenTurno(pos.caja).porMedio[m] ?? 0]));
+  const caja = { ...pos.caja, cerradaEn: new Date().toISOString(), efectivoContado, desgloseContado: limpio, mediosContados, mediosEsperados, efectivoEsperado: efectivoEsperado(), notas: notas?.trim() || undefined, cierreEnviado: false };
   caja.diferencia = redondear(caja.efectivoContado - caja.efectivoEsperado);
   await dbPut('cajas', caja);
   pos.cajas = pos.cajas.map((c) => (c.id === caja.id ? caja : c));
@@ -317,13 +330,13 @@ export function resumenTurno(caja = pos.caja) {
 // ---------------------------------------------------------------- Cobrar
 
 // carrito: [{ varianteId, codigo, nombre, color, precio, cantidad }]; pagos: [{ medio, monto, referencia?, recibido? }]
-export async function cobrar(carrito, pagos, cajero) {
+export async function cobrar(carrito, pagos, cajero, cliente = null) {
   if (!pos.tienda) throw new Error('Esta terminal no tiene tienda asignada.');
   if (!pos.caja) throw new Error('Abra la caja antes de vender.');
   if (!carrito.length) throw new Error('El tiquete está vacío.');
   const esPrueba = carrito.every((l) => l.prueba);
   if (!esPrueba && carrito.some((l) => l.prueba)) throw new Error('No se pueden mezclar productos de prueba con productos reales en el mismo tiquete.');
-  const lineas = carrito.map((l) => ({ varianteId: l.varianteId, codigo: l.codigo, nombre: l.nombre, color: l.color, cantidad: l.cantidad, precioUnitario: l.precio, descuento: 0, subtotal: redondear(l.precio * l.cantidad) }));
+  const lineas = carrito.map((l) => ({ varianteId: l.varianteId, codigo: l.codigo, nombre: l.nombre, color: l.color, cantidad: l.cantidad, precioUnitario: l.precio, descuento: 0, subtotal: redondear(l.precio * l.cantidad), lista: l.lista ?? 'detalle' }));
   const subtotal = redondear(lineas.reduce((a, l) => a + l.subtotal, 0));
   const total = redondearTotal(subtotal);
   const pagado = redondear(pagos.reduce((a, p) => a + p.monto, 0));
@@ -338,6 +351,9 @@ export async function cobrar(carrito, pagos, cajero) {
     cajaId: pos.caja.id,
     cajeroId: cajero.id,
     cajero: cajero.nombre,
+    clienteId: cliente?.id ?? null,
+    clienteNombre: cliente?.nombre ?? null,
+    clienteCedula: cliente?.cedula ?? null,
     sinConexion: !navigator.onLine || !pos.enLinea,
     esPrueba,
     lineas,
@@ -476,7 +492,8 @@ function ventaParaServidor(v) {
     cajaId: v.cajaId,
     cajeroId: v.cajeroId,
     sinConexion: v.sinConexion,
-    lineas: v.lineas.map((l) => ({ varianteId: l.varianteId, cantidad: l.cantidad, precioUnitario: l.precioUnitario, descuento: l.descuento || undefined })),
+    clienteId: v.clienteId ?? undefined,
+    lineas: v.lineas.map((l) => ({ varianteId: l.varianteId, cantidad: l.cantidad, precioUnitario: l.precioUnitario, descuento: l.descuento || undefined, lista: l.lista ?? 'detalle' })),
     pagos: v.pagos.map((p) => ({ medio: p.medio, monto: p.monto, referencia: p.referencia, recibido: p.recibido })),
   };
 }

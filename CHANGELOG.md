@@ -7,6 +7,23 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.31.0 — 23 nov 2026 — Listas de precio (promoción y mayorista), cliente en la caja, cierre con tarjeta y SINPE, rebajos y resumen por tienda
+- **Listas de precio en la caja.** Cada producto de tienda puede tener tres precios: el precio 1 (detalle), el precio 2 (promoción) y el precio 3 (mayorista). Dos marcas por producto indican si entra en la promoción y si entra en precio mayorista; sin marca, se vende a precio 1.
+- **Promoción por pares del mismo código.** Cuando el tiquete lleva 3 pares o más de un mismo código (todos los colores juntos), esos pares pasan a precio 2. Con 4 pares también aplica.
+- **Cliente mayorista.** En Clientes se marca «Cliente mayorista». En la caja, si el cliente es mayorista, sus pares de los productos que entran en mayorista van a precio 3 a cualquier cantidad (el precio 3 gana sobre la promoción).
+- **Precio normal por línea.** El cajero puede cobrar un par a precio normal cuando el producto tiene promoción o mayorista («Cobrar a precio normal»). Esa línea admite rebajo.
+- **Cliente en la caja.** Antes de cobrar se busca el cliente por nombre o cédula (los clientes bajan con el catálogo y funcionan sin internet). El tiquete muestra el cliente y la lista de cada línea. Las ventas guardan el cliente y la lista con que se cobró cada línea.
+- **Rebajos más claros.** El rebajo se hace sobre el precio 1 y no puede bajar del precio de promoción o mayorista del producto, ni del costo; la caja no muestra ese mínimo.
+- **Productos de tienda:** columnas Precio 2 (promo), Precio 3 (mayorista), Promo y Mayorista. Se corrigió que un cambio solo en el «Rebajo máx. %» no se guardaba.
+- **Cierre de caja con billetes y monedas.** El cierre pide cuántos billetes y monedas hay en la gaveta, por denominación. El efectivo que debería haber es el fondo más las ventas en efectivo del turno.
+- **Cierre con tarjeta, SINPE y transferencia.** Se anota lo que suman los vouchers y SINPE de cada medio y se compara con lo que registró el sistema. La diferencia queda visible en el cierre y en el panel de cajas.
+- **Resumen por tienda (panel).** Ventas, costo, utilidad bruta, margen y rebajas de cada tienda, con el mismo rango de fechas.
+- **Rebajas en caja (panel).** Auditoría de los rebajos hechos en caja, con el porcentaje y el monto rebajado; se pueden ver solo los que pasan del 20 %.
+- **Pedidos de reposición:** se puede pedir cantidad 0 para quitar un producto del pedido, y cada línea tiene su botón para quitarla.
+- **Tiquete:** muestra el cliente y su cédula, y marca las líneas en promoción o mayorista.
+- **Copia de prueba:** copia también los precios 2 y 3, las marcas y el rebajo de cada producto.
+- **Registro de cambios sin entrada:** el trabajo del Panel Conejo (inicio desde el panel unificado, accesos, auditoría, sesiones, integraciones y errores) y las dependencias actualizadas ya estaban en producción desde la 1.30.1 sin registrarse aquí; quedan incluidos en esta versión.
+
 ## 1.30.1 — 20 nov 2026 — La copia de prueba se crea sola si falta
 - **Corrección:** con el modo de prueba encendido la caja muestra solo la copia de prueba del inventario; si la tienda aún no la tenía (por ejemplo, el modo ya estaba encendido antes de la 1.30.0), la caja quedaba sin productos y el inventario salía en cero. Ahora, con el modo encendido, la copia de la tienda se crea sola la primera vez que su caja pide el catálogo (aunque lo pidan varias cajas a la vez no se duplica). Los productos reales no se habían tocado.
 

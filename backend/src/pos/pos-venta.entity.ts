@@ -76,6 +76,16 @@ export class PosVenta {
   @Column({ type: 'boolean', name: 'creada_sin_conexion', default: false })
   creadaSinConexion: boolean;
 
+  // Cliente del tiquete (opcional). Nombre y cédula se guardan como estaban al cobrar, por si el cliente cambia después.
+  @Column({ type: 'uuid', name: 'cliente_id', nullable: true })
+  clienteId: string | null;
+
+  @Column({ type: 'varchar', name: 'cliente_nombre', length: 160, nullable: true })
+  clienteNombre: string | null;
+
+  @Column({ type: 'varchar', name: 'cliente_cedula', length: 40, nullable: true })
+  clienteCedula: string | null;
+
   @CreateDateColumn({ name: 'recibida_en' })
   recibidaEn: Date;
 

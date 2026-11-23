@@ -3,6 +3,7 @@ import { DataSource } from 'typeorm';
 import { readFileSync } from 'node:fs';
 import { statfs } from 'node:fs/promises';
 import os from 'node:os';
+import { RegistroErrores } from './errores.util.js';
 
 interface Muestra {
   t: number;
@@ -62,8 +63,16 @@ export class MetricasService implements OnModuleInit, OnModuleDestroy {
     clearInterval(this.temporizador);
   }
 
+  // Errores del servidor (5xx) recientes, para la vista «Errores» del Panel Conejo.
+  private readonly errores = new RegistroErrores();
+
+  erroresRecientes(limite = 50) {
+    return this.errores.resumen(limite);
+  }
+
   // ---- Peticiones HTTP (las cuenta el middleware de actividad) ----
-  registrarPeticion(duracionMs: number, estado: number): void {
+  registrarPeticion(duracionMs: number, estado: number, metodo = 'GET', ruta = ''): void {
+    this.errores.registrar(estado, metodo, ruta, duracionMs);
     const minuto = Math.floor(Date.now() / 60_000);
     let c = this.cubos.get(minuto);
     if (!c) {

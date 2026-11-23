@@ -93,6 +93,17 @@ En la caja, **Inventario → Contar inventario**: la persona escribe cuántos pa
 - Cada conteo queda en el **kardex** («Ajuste de conteo», con la persona y la fecha) y en la **bitácora** (Accesos → Bitácora, acción «Conteo de inventario en tienda (aumento)», con el motivo y el antes y después de cada producto), visible para el administrador del sistema.
 - **No genera asiento contable**: la existencia sube pero el libro mayor no; por eso Salud financiera puede marcar la diferencia entre el inventario del mayor y las existencias, y la bitácora permite rastrearla.
 
+## Listas de precio: promoción y mayorista
+
+Cada producto de tienda tiene tres precios: **precio 1** (detalle, el de siempre), **precio 2** (promoción) y **precio 3** (mayorista). Dos marcas por producto dicen si entra en cada lista: *entra en la promoción* y *entra en precio mayorista*. Sin marca, el producto se vende siempre a precio 1 (Productos de tienda → columnas Precio 2, Precio 3, Promo y Mayorista).
+
+- **Promoción (precio 2):** cuando el tiquete lleva **3 pares o más del mismo código** (todos los colores juntos), esos pares van a precio 2. Con 4 pares también aplica; no se limita a 3, 6 o 12. El mínimo es `PROMO_MINIMO_PARES` (3) en `backend/src/pos/precios-pos.ts`.
+- **Mayorista (precio 3):** si el cliente del tiquete es **mayorista** (Clientes → marcar *Cliente mayorista*), sus pares de los productos que entran en mayorista van a precio 3, **a cualquier cantidad**. Si el cliente es mayorista, el precio 3 gana sobre la promoción.
+- **Precio normal:** en cada línea el cajero puede pedir *Cobrar a precio normal* cuando el producto tiene promoción o mayorista (por ejemplo, si no quiere aplicar la promoción a ese par). Esa línea queda a precio 1 y admite rebajo.
+- **Cliente en la caja:** antes de cobrar, el cajero busca al cliente por nombre o cédula (los clientes activos bajan con el catálogo, así también funciona sin internet). Sin cliente, la venta es general. El tiquete muestra el cliente y la lista de cada línea; el informe de ventas trae las columnas Cliente, Cédula y Lista de precio.
+- **Rebajo:** solo se hace sobre el **precio 1**. No se puede rebajar un par que va a promoción o mayorista (hay que ponerle precio normal antes). El rebajo tampoco puede bajar del precio 2 o del precio 3 del producto, ni del costo; la caja no muestra ese mínimo, porque puede ser el costo.
+- **Control en el servidor:** la venta se valida otra vez al llegar. El piso (costo) y el rebajo máximo se rechazan. Si la lista o el precio cobrado no coinciden con lo que el sistema espera (por ejemplo, cambió un precio sin internet), la venta se guarda y queda la alerta *revisar precio*.
+
 ## Informes en CSV
 
 - **En la caja** (funcionan sin internet, con lo guardado en la computadora): *Inventario → Descargar inventario* y *Ventas de hoy → Descargar informe de ventas* (hoy, 7 días, 30 días o todo lo guardado; las ventas ya enviadas se conservan 45 días). El informe de ventas trae una fila por producto vendido; el total del tiquete va solo en su primera línea para que no se sume dos veces.
@@ -141,4 +152,4 @@ Al **encender** el modo de prueba el sistema hace una **copia de prueba del inve
 
 ## Qué queda para después
 
-Etiquetas con código de barras impresas desde el sistema, devoluciones hechas por el cajero, descuentos, gaveta de dinero conectada, reportes X/Z, varias terminales por tienda y clave rápida (PIN) del cajero.
+Etiquetas con código de barras impresas desde el sistema, devoluciones hechas por el cajero, descuentos fuera del rebajo, gaveta de dinero conectada, reportes X/Z, varias terminales por tienda y clave rápida (PIN) del cajero.

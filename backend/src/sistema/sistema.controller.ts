@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Patch, Post, Query, Res, StreamableFile, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, Res, StreamableFile, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
@@ -10,6 +10,11 @@ import { ConexionesService } from './conexiones.service.js';
 import { ExportacionService } from './exportacion.service.js';
 import { SaludService } from './salud.service.js';
 import { MetricasService } from './metricas.service.js';
+import { AccesosService } from './accesos.service.js';
+import { AuditoriaService } from './auditoria.service.js';
+import { IntegracionesService } from './integraciones.service.js';
+import { SesionesService } from './sesiones.service.js';
+import { limiteValido } from './accesos.util.js';
 import { ETIQUETA_MODULO, MODULOS, SistemaConfigService } from './sistema-config.service.js';
 import { ActualizarAjusteDto } from './dto/ajuste.dto.js';
 import type { UsuarioAutenticado } from '../auth/usuario-autenticado.interface.js';
@@ -31,6 +36,10 @@ export class SistemaController {
     private readonly exportacion: ExportacionService,
     private readonly bitacora: BitacoraService,
     private readonly conexiones: ConexionesService,
+    private readonly accesos: AccesosService,
+    private readonly auditoria: AuditoriaService,
+    private readonly integraciones: IntegracionesService,
+    private readonly sesiones: SesionesService,
   ) {}
 
   // Lo único que ve cualquier cuenta: qué módulos están habilitados y el tiempo de inactividad.
@@ -42,6 +51,22 @@ export class SistemaController {
       claveLargoMinimo: await this.config.get<number>('seguridad.clave_largo_minimo'),
       mantenimiento: await this.config.enMantenimiento(),
     };
+  }
+
+  // Registro de ingresos (correctos, fallidos, bloqueos) para la vista «Accesos» del panel.
+  @Get('accesos')
+  @UseGuards(RolesGuard)
+  @RequireRole(Rol.SISTEMA)
+  verAccesos(@Query('limite') limite?: string) {
+    return this.accesos.listar(limiteValido(limite));
+  }
+
+  // Errores del servidor (5xx) para la vista «Errores» del panel.
+  @Get('errores')
+  @UseGuards(RolesGuard)
+  @RequireRole(Rol.SISTEMA)
+  verErrores(@Query('limite') limite?: string) {
+    return this.metricas.erroresRecientes(limiteValido(limite));
   }
 
   @Get('salud')
@@ -73,6 +98,37 @@ export class SistemaController {
     return this.salud.verificarIntegridad('manual');
   }
 
+  // Cierre de sesiones desde la pestaña «Conectados» del panel (misma forma en los tres sistemas).
+  @Post('conexiones/cerrar-todas')
+  @UseGuards(RolesGuard)
+  @RequireRole(Rol.SISTEMA)
+  cerrarTodas(@CurrentUser() usuario: UsuarioAutenticado) {
+    return this.sesiones.cerrarTodas(usuario);
+  }
+
+  @Post('conexiones/:id/cerrar-sesion')
+  @UseGuards(RolesGuard)
+  @RequireRole(Rol.SISTEMA)
+  cerrarSesionDe(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() usuario: UsuarioAutenticado) {
+    return this.sesiones.cerrarUna(id, usuario);
+  }
+
+  // Salud de los servicios externos que usa este sistema (pestaña «Integraciones» del panel).
+  @Get('integraciones')
+  @UseGuards(RolesGuard)
+  @RequireRole(Rol.SISTEMA)
+  verIntegraciones() {
+    return this.integraciones.revisar();
+  }
+
+  // Auditoría con la misma forma en los tres sistemas (pestaña «Auditoría» del Panel Conejo).
+  @Get('auditoria')
+  @UseGuards(RolesGuard)
+  @RequireRole(Rol.SISTEMA)
+  verAuditoria(@Query() q: Record<string, unknown>) {
+    return this.auditoria.listar(q);
+  }
+
   @Get('actividad')
   @UseGuards(RolesGuard)
   @RequireRole(Rol.SISTEMA)
@@ -94,6 +150,29 @@ export class SistemaController {
   @RequireRole(Rol.SISTEMA)
   async configuracion() {
     return { ajustes: await this.config.todos(), modulos: MODULOS.map((m) => ({ clave: m, etiqueta: ETIQUETA_MODULO[m] })) };
+  }
+
+  // Modo mantenimiento con la misma forma en los tres sistemas (lo maneja el Panel Conejo). Usa los ajustes de siempre.
+  @Get('mantenimiento')
+  @UseGuards(RolesGuard)
+  @RequireRole(Rol.SISTEMA)
+  verMantenimiento() {
+    return this.config.enMantenimiento();
+  }
+
+  @Put('mantenimiento')
+  @UseGuards(RolesGuard)
+  @RequireRole(Rol.SISTEMA)
+  async cambiarMantenimiento(@Body() body: { activo?: unknown; mensaje?: unknown }, @CurrentUser() usuario: UsuarioAutenticado) {
+    const { activo, mensaje } = body ?? {};
+    if (activo !== undefined && typeof activo !== 'boolean') throw new BadRequestException('«activo» debe ser verdadero o falso.');
+    if (activo === undefined && mensaje === undefined) throw new BadRequestException('No hay nada que cambiar.');
+    const antes = await this.config.enMantenimiento();
+    if (mensaje !== undefined) await this.config.set('mantenimiento.mensaje', typeof mensaje === 'string' ? mensaje.trim() : mensaje);
+    if (activo !== undefined) await this.config.set('mantenimiento.activo', activo);
+    const despues = await this.config.enMantenimiento();
+    await this.bitacora.registrar({ accion: 'usuario_editado', usuarioId: usuario.id, usuarioEmail: usuario.email, objetivo: 'ajuste mantenimiento', detalle: `${antes.activo ? 'activo' : 'apagado'} → ${despues.activo ? 'activo' : 'apagado'}` });
+    return despues;
   }
 
   @Patch('configuracion')

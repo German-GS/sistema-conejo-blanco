@@ -16,9 +16,11 @@ export class ConexionesService {
   constructor(private readonly dataSource: DataSource) {}
 
   // Quién está conectado ahora (actividad en los últimos 5 minutos) y la última conexión de cada cuenta.
+  // La cuenta del administrador del sistema no aparece: nadie, ni ella misma, la ve en esta lista.
   async listar() {
     const filas: Array<{ id: string; nombre: string; email: string; rol: string; activo: boolean; ultimo_acceso: Date | null; ultima_actividad: Date | null; ultima_ip: string | null; ultimo_dispositivo: string | null }> = await this.dataSource.query(
-      `SELECT id, nombre, email, rol::text AS rol, activo, ultimo_acceso, ultima_actividad, ultima_ip, ultimo_dispositivo FROM usuarios`,
+      `SELECT id, nombre, email, rol::text AS rol, activo, ultimo_acceso, ultima_actividad, ultima_ip, ultimo_dispositivo FROM usuarios
+        WHERE rol::text <> 'sistema'`,
     );
     const ahora = Date.now();
     const cuentas = filas

@@ -99,7 +99,7 @@ export class ActividadService implements OnModuleInit, OnModuleDestroy {
           const metodo = req.method.toUpperCase();
           if (metodo === 'OPTIONS' || rutaSinQuery.startsWith('/uploads') || rutaSinQuery === '/' || rutaSinQuery === '/health') return;
           // Todas las peticiones cuentan para las métricas (latencia y errores), menos las del propio panel que se actualiza solo.
-          if (!/^\/sistema\/(metricas|salud)/.test(rutaSinQuery)) this.metricas.registrarPeticion(Date.now() - inicio, res.statusCode);
+          if (!/^\/sistema\/(metricas|salud)/.test(rutaSinQuery)) this.metricas.registrarPeticion(Date.now() - inicio, res.statusCode, metodo, rutaSinQuery);
           const quien = (req as Request & { user?: UsuarioAutenticado }).user;
           if (quien?.id && res.statusCode < 500) this.marcarPresencia(quien.id, req.ip ?? '', String(req.headers['user-agent'] ?? ''));
           const area = areaDeRuta(rutaSinQuery);

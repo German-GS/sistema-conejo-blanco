@@ -10,6 +10,16 @@
   color-scheme: light;
 }
 
+/* Tailwind 4 deja los botones con el cursor de flecha; los botones y enlaces de acción (por ejemplo «Colilla PDF» o
+   «Abrir») deben mostrar la manita para que se vea que se pueden pulsar. */
+@layer base {
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  summary {
+    cursor: pointer;
+  }
+}
+
 body {
   @apply bg-slate-50 text-slate-900;
   font-family:
@@ -232,6 +242,11 @@ html.tema-oscuro ::placeholder {
     margin: 0 !important;
     padding: 0 !important;
   }
+  /* Con tarjeta salen dos tiquetes seguidos: cada uno en su propia página para que la impresora de rollo los corte por separado. */
+  body.imprimiendo-tiquete .salto-tiquete {
+    break-after: page;
+    page-break-after: always;
+  }
   body.imprimiendo-tiquete #ticket-print {
     display: block !important;
     box-sizing: border-box;
@@ -242,11 +257,6 @@ html.tema-oscuro ::placeholder {
   }
 }
 
-  /* Con tarjeta salen dos tiquetes seguidos: cada uno en su propia página para que la impresora de rollo los corte por separado. */
-  body.imprimiendo-tiquete .salto-tiquete {
-    break-after: page;
-    page-break-after: always;
-  }
 
 /* ==== Indicador de carga ==== */
 /* Anillo giratorio (se queda quieto si la persona pidió reducir el movimiento). */

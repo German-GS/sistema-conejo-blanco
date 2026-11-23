@@ -48,10 +48,15 @@ async function cargar() {
               precioPorPar: v.precioPorPar,
               costo: v.costo,
               precioTienda: v.precioTienda ?? '',
+              precio2: v.precioTienda2 ?? '',
+              precio3: v.precioTienda3 ?? '',
+              aplicaPromo: !!v.aplicaPromo,
+              aplicaMayorista: !!v.aplicaMayorista,
+              rebajoMaxPct: Number(v.rebajoMaxPct ?? 0),
               codigoBarras: v.codigoBarras ?? '',
               stock: s?.cantidad ?? 0,
               minimo: s?.stockMinimo ?? 0,
-              orig: { precioTienda: v.precioTienda ?? '', codigoBarras: v.codigoBarras ?? '', minimo: s?.stockMinimo ?? 0 },
+              orig: { precioTienda: v.precioTienda ?? '', precio2: v.precioTienda2 ?? '', precio3: v.precioTienda3 ?? '', aplicaPromo: !!v.aplicaPromo, aplicaMayorista: !!v.aplicaMayorista, codigoBarras: v.codigoBarras ?? '', minimo: s?.stockMinimo ?? 0, rebajoMaxPct: Number(v.rebajoMaxPct ?? 0) },
             };
           }),
       )
@@ -72,7 +77,13 @@ const visibles = computed(() => {
 const cambioPrecio = (f) => String(f.precioTienda ?? '') !== String(f.orig.precioTienda ?? '');
 const cambioCodigo = (f) => (f.codigoBarras ?? '') !== (f.orig.codigoBarras ?? '');
 const cambioMinimo = (f) => Number(f.minimo || 0) !== Number(f.orig.minimo || 0);
-const sucias = computed(() => filas.value.filter((f) => cambioPrecio(f) || cambioCodigo(f) || cambioMinimo(f)));
+const cambioRebajo = (f) => Number(f.rebajoMaxPct) !== Number(f.orig.rebajoMaxPct);
+const cambioPrecio2 = (f) => String(f.precio2 ?? '') !== String(f.orig.precio2 ?? '');
+const cambioPrecio3 = (f) => String(f.precio3 ?? '') !== String(f.orig.precio3 ?? '');
+const cambioMarcas = (f) => f.aplicaPromo !== f.orig.aplicaPromo || f.aplicaMayorista !== f.orig.aplicaMayorista;
+// Cambios que se guardan en la variante (precios, marcas, rebajo y código de barras).
+const cambioVariante = (f) => cambioPrecio(f) || cambioCodigo(f) || cambioRebajo(f) || cambioPrecio2(f) || cambioPrecio3(f) || cambioMarcas(f);
+const sucias = computed(() => filas.value.filter((f) => cambioVariante(f) || cambioMinimo(f)));
 const sinPrecio = computed(() => filas.value.filter((f) => !f.precioTienda).length);
 
 // Códigos de barras internos EAN-13 (prefijo 200 = uso interno de la tienda) para los productos que aún no tienen uno.
@@ -113,14 +124,26 @@ async function guardar() {
   aviso.value = '';
   let hechos = 0;
   try {
-    for (const f of sucias.value.filter((x) => cambioPrecio(x) || cambioCodigo(x))) {
+    for (const f of sucias.value.filter(cambioVariante)) {
       const cuerpo = {};
       if (cambioPrecio(f)) cuerpo.precioTienda = f.precioTienda === '' ? null : Number(f.precioTienda);
+      if (cambioPrecio2(f)) cuerpo.precioTienda2 = f.precio2 === '' ? null : Number(f.precio2);
+      if (cambioPrecio3(f)) cuerpo.precioTienda3 = f.precio3 === '' ? null : Number(f.precio3);
+      if (cambioMarcas(f)) {
+        cuerpo.aplicaPromo = !!f.aplicaPromo;
+        cuerpo.aplicaMayorista = !!f.aplicaMayorista;
+      }
       if (cambioCodigo(f)) cuerpo.codigoBarras = f.codigoBarras.trim() === '' ? null : f.codigoBarras.trim();
+      if (cambioRebajo(f)) cuerpo.rebajoMaxPct = Math.min(100, Math.max(0, Math.round(Number(f.rebajoMaxPct) || 0)));
       try {
         await api.patch(`/catalogo/productos/variantes/${f.varianteId}`, cuerpo);
         f.orig.precioTienda = f.precioTienda;
+        f.orig.precio2 = f.precio2;
+        f.orig.precio3 = f.precio3;
+        f.orig.aplicaPromo = f.aplicaPromo;
+        f.orig.aplicaMayorista = f.aplicaMayorista;
         f.orig.codigoBarras = f.codigoBarras;
+        f.orig.rebajoMaxPct = f.rebajoMaxPct;
         hechos += 1;
       } catch (err) {
         throw new Error(`${f.codigo} ${f.color}: ${err instanceof ApiError ? err.message : 'no se pudo guardar'}`);
@@ -167,19 +190,24 @@ async function guardar() {
     <p v-if="aviso" class="text-sm text-green-600">{{ aviso }}</p>
     <Cargando v-if="cargando" texto="Cargando…" compacto />
     <div class="tabla-fija">
-      <table class="w-full min-w-[56rem] text-sm">
-        <thead><tr class="border-b border-slate-200 text-left text-xs text-slate-500"><th class="py-1 pr-2">Producto</th><th class="py-1 pr-2">Color</th><th class="py-1 pr-2 text-right">Mayoreo</th><th class="py-1 pr-2">Precio tienda</th><th class="py-1 pr-2">Código de barras</th><th class="py-1 pr-2 text-right">Existencia</th><th class="py-1">Mínimo</th></tr></thead>
+      <table class="w-full min-w-[80rem] text-sm">
+        <thead><tr class="border-b border-slate-200 text-left text-xs text-slate-500"><th class="py-1 pr-2">Producto</th><th class="py-1 pr-2">Color</th><th class="py-1 pr-2 text-right">Mayoreo</th><th class="py-1 pr-2">Precio tienda</th><th class="py-1 pr-2" title="Precio 2: se cobra a los pares del mismo código desde el mínimo de promoción (solo si el producto entra en la promoción).">Precio 2 (promo)</th><th class="py-1 pr-2" title="Precio 3: se cobra a clientes mayoristas, a cualquier cantidad (solo si el producto entra en precio mayorista).">Precio 3 (mayorista)</th><th class="py-1 pr-2">Promo</th><th class="py-1 pr-2">Mayorista</th><th class="py-1 pr-2" title="Porcentaje máximo que la caja puede rebajar este producto (0 = no se rebaja). Nunca se vende por debajo del costo.">Rebajo máx. %</th><th class="py-1 pr-2">Código de barras</th><th class="py-1 pr-2 text-right">Existencia</th><th class="py-1">Mínimo</th></tr></thead>
         <tbody>
           <tr v-for="f in visibles" :key="f.varianteId" class="border-b border-slate-100">
             <td class="py-1 pr-2"><span class="font-medium text-slate-800">{{ f.codigo }}</span><span class="block text-xs text-slate-500">{{ f.nombre }}</span></td>
             <td class="py-1 pr-2">{{ f.color }}</td>
             <td class="py-1 pr-2 text-right tabular-nums text-slate-500">{{ formatearColones(f.precioPorPar) }}</td>
             <td class="py-1 pr-2"><input v-model="f.precioTienda" type="number" min="0" step="0.01" class="input !w-28" :class="cambioPrecio(f) ? '!border-blue-500' : ''" /></td>
+            <td class="py-1 pr-2"><input v-model="f.precio2" type="number" min="0" step="0.01" class="input !w-28" :class="cambioPrecio2(f) ? '!border-blue-500' : ''" :aria-label="`Precio 2 (promo): ${f.codigo} ${f.color}`" /></td>
+            <td class="py-1 pr-2"><input v-model="f.precio3" type="number" min="0" step="0.01" class="input !w-28" :class="cambioPrecio3(f) ? '!border-blue-500' : ''" :aria-label="`Precio 3 (mayorista): ${f.codigo} ${f.color}`" /></td>
+            <td class="py-1 pr-2 text-center"><input v-model="f.aplicaPromo" type="checkbox" class="size-4" :aria-label="`Entra en promoción: ${f.codigo} ${f.color}`" /></td>
+            <td class="py-1 pr-2 text-center"><input v-model="f.aplicaMayorista" type="checkbox" class="size-4" :aria-label="`Entra en precio mayorista: ${f.codigo} ${f.color}`" /></td>
+            <td class="py-1 pr-2"><input v-model="f.rebajoMaxPct" type="number" min="0" max="100" step="1" class="input !w-20" :class="cambioRebajo(f) ? '!border-blue-500' : ''" :aria-label="`Rebajo máximo %: ${f.codigo} ${f.color}`" /></td>
             <td class="py-1 pr-2"><input v-model="f.codigoBarras" type="text" maxlength="40" class="input !w-44 font-mono" :class="cambioCodigo(f) ? '!border-blue-500' : ''" /></td>
             <td class="py-1 pr-2 text-right font-semibold" :class="f.stock <= 0 ? 'text-red-600' : ''">{{ f.stock }}</td>
             <td class="py-1"><input v-model="f.minimo" type="number" min="0" step="1" class="input !w-20" :class="cambioMinimo(f) ? '!border-blue-500' : ''" /></td>
           </tr>
-          <tr v-if="!visibles.length && !cargando"><td colspan="7" class="py-3 text-slate-500">No hay productos con ese filtro.</td></tr>
+          <tr v-if="!visibles.length && !cargando"><td colspan="12" class="py-3 text-slate-500">No hay productos con ese filtro.</td></tr>
         </tbody>
       </table>
     </div>

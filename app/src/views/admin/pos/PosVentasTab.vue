@@ -75,10 +75,13 @@ async function exportarCsv() {
       ['Fecha', (f) => f.fecha],
       ['Hora', (f) => f.hora],
       ['Cajero', (f) => f.cajero],
+      ['Cliente', (f) => f.cliente ?? ''],
+      ['Cédula', (f) => f.clienteCedula ?? ''],
       ['Estado', (f) => (f.estado === 'anulada' ? 'Anulado' : 'Vigente')],
       ['Prueba', (f) => !!f.prueba],
       ['Código', (f) => f.codigo],
       ['Producto', (f) => f.producto],
+      ['Lista de precio', (f) => ({ detalle: 'Precio normal', promo: 'Promoción', mayorista: 'Mayorista' })[f.lista] ?? f.lista],
       ['Color', (f) => f.color],
       ['Cantidad', (f) => f.cantidad],
       ['Precio unitario', (f) => f.precio],
@@ -162,7 +165,7 @@ async function anular() {
         <thead><tr class="border-b border-slate-200 text-left text-xs text-slate-500"><th class="py-1 pr-2">Tiquete</th><th class="py-1 pr-2">Fecha</th><th class="py-1 pr-2">Cajero</th><th class="py-1 pr-2">Pago</th><th class="py-1 pr-2 text-right">Pares</th><th class="py-1 pr-2 text-right">Total</th><th class="py-1">Estado</th></tr></thead>
         <tbody>
           <tr v-for="v in ventas" :key="v.id" class="cursor-pointer border-b border-slate-100 hover:bg-slate-50" :class="v.estado === 'anulada' ? 'opacity-60' : ''" @click="ver(v)">
-            <td class="py-1 pr-2 font-mono text-xs">{{ v.numeroTexto }}<span v-if="v.prueba" class="ml-1 rounded-full bg-amber-500 px-1.5 text-[10px] font-extrabold text-white">PRUEBA</span></td><td class="py-1 pr-2">{{ v.fecha }}</td><td class="py-1 pr-2">{{ v.cajero }}</td><td class="py-1 pr-2 text-xs">{{ (v.medios ?? '').split(', ').map((m) => MEDIO[m] ?? m).join(', ') }}</td>
+            <td class="py-1 pr-2 font-mono text-xs">{{ v.numeroTexto }}<span v-if="v.prueba" class="ml-1 rounded-full bg-amber-500 px-1.5 text-[10px] font-extrabold text-white">PRUEBA</span></td><td class="py-1 pr-2">{{ v.fecha }}</td><td class="py-1 pr-2">{{ v.cajero }}<span v-if="v.cliente" class="block text-xs text-slate-500">{{ v.cliente }}</span></td><td class="py-1 pr-2 text-xs">{{ (v.medios ?? '').split(', ').map((m) => MEDIO[m] ?? m).join(', ') }}</td>
             <td class="py-1 pr-2 text-right">{{ v.pares }}</td><td class="py-1 pr-2 text-right font-semibold tabular-nums">{{ crc(v.total) }}</td>
             <td class="py-1 text-xs"><span :class="v.estado === 'anulada' ? 'font-semibold text-red-600' : 'text-green-600'">{{ v.estado === 'anulada' ? 'Anulado' : 'Vigente' }}</span><span v-if="v.sinConexion" class="ml-1 text-slate-500">· sin internet</span><span v-if="v.alerta" class="ml-1 font-semibold text-amber-600" :title="v.alerta">· revisar precio</span></td>
           </tr>
@@ -176,10 +179,11 @@ async function anular() {
       <div class="max-h-full w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5">
         <p class="text-lg font-bold text-slate-900">Tiquete {{ detalle.numeroTexto }}</p>
         <p class="text-sm text-slate-500">{{ detalle.tienda }} · {{ detalle.cajero }} · {{ new Date(detalle.fecha).toLocaleString('es-CR', { timeZone: 'America/Costa_Rica' }) }}</p>
+        <p v-if="detalle.cliente" class="mt-1 text-sm text-slate-700">Cliente: <b>{{ detalle.cliente.nombre }}</b> · {{ detalle.cliente.cedula }}</p>
         <p v-if="detalle.estado === 'anulada'" class="mt-1 text-sm font-semibold text-red-600">Anulado: {{ detalle.motivoAnulacion }}</p>
         <p v-if="detalle.alerta" class="mt-1 text-sm font-semibold text-amber-600">Revisar: {{ detalle.alerta }}</p>
         <table class="mt-3 w-full text-sm"><tbody>
-          <tr v-for="(l, i) in detalle.lineas" :key="i" class="border-b border-slate-100"><td class="py-1">{{ l.cantidad }} × {{ l.codigo }} {{ l.color }}</td><td class="py-1 text-right tabular-nums">{{ crc(l.subtotal) }}</td></tr>
+          <tr v-for="(l, i) in detalle.lineas" :key="i" class="border-b border-slate-100"><td class="py-1">{{ l.cantidad }} × {{ l.codigo }} {{ l.color }}<span v-if="l.lista && l.lista !== 'detalle'" class="ml-1 rounded-full bg-violet-100 px-2 text-xs font-bold text-violet-800">{{ l.lista === 'promo' ? 'Promoción' : 'Mayorista' }}</span></td><td class="py-1 text-right tabular-nums">{{ crc(l.subtotal) }}</td></tr>
           <tr class="font-bold"><td class="py-1">Total</td><td class="py-1 text-right tabular-nums">{{ crc(detalle.total) }}</td></tr>
         </tbody></table>
         <p v-for="(p, i) in detalle.pagos" :key="i" class="text-sm text-slate-600">{{ MEDIO[p.medio] ?? p.medio }}: {{ crc(p.monto) }}<span v-if="p.referencia"> · ref. {{ p.referencia }}</span></p>

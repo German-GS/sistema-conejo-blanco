@@ -10,6 +10,8 @@ import PosConfigTab from './pos/PosConfigTab.vue';
 import PosPerfilesTienda from './pos/PosPerfilesTienda.vue';
 import OrdenesTiendaTab from './pos/OrdenesTiendaTab.vue';
 import PosActividadTab from './pos/PosActividadTab.vue';
+import ResumenTiendasTab from './pos/ResumenTiendasTab.vue';
+import RebajasTab from './pos/RebajasTab.vue';
 
 // Panel de la tienda: ventas del POS, turnos de caja, alertas de inventario bajo, precios/códigos/mínimos y configuración.
 const auth = useAuthStore();
@@ -18,6 +20,8 @@ const PESTANAS = [
   ['ordenes', 'Pedidos de tienda'],
   ['cajas', 'Cajas'],
   ['actividad', 'Actividad'],
+  ['resumen', 'Resumen por tienda'],
+  ['rebajas', 'Rebajas en caja'],
   ['alertas', 'Alertas de inventario'],
   ...(auth.tienePermiso('catalogo.gestionar') ? [['productos', 'Productos de tienda']] : []),
   ['config', 'Configuración'],
@@ -51,6 +55,8 @@ onMounted(async () => {
     <OrdenesTiendaTab v-else-if="pestana === 'ordenes'" :ubicaciones="tiendas" />
     <PosCajasTab v-else-if="pestana === 'cajas'" :ubicaciones="tiendas" />
     <PosActividadTab v-else-if="pestana === 'actividad'" :ubicaciones="tiendas" />
+    <ResumenTiendasTab v-else-if="pestana === 'resumen'" />
+    <RebajasTab v-else-if="pestana === 'rebajas'" :ubicaciones="tiendas" />
     <div v-else-if="pestana === 'alertas'" class="card flex flex-col gap-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div><p class="text-base font-semibold text-slate-900">Inventario bajo</p><p class="text-sm text-slate-500">Existencias que llegaron al mínimo que usted definió (Productos de tienda → Mínimo), o que están en negativo.</p></div>

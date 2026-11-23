@@ -6,6 +6,7 @@ import './index.css';
 import { recargarPorArchivoNuevo } from './lib/recarga.js';
 import { vigilarVersion } from './lib/version.js';
 import { iniciarAccesibilidad } from './lib/accesibilidad.js';
+import { useAuthStore } from './stores/auth.js';
 
 const app = createApp(App);
 
@@ -17,16 +18,32 @@ app.config.errorHandler = (err, instance, info) => {
 };
 
 app.use(createPinia());
-app.use(router);
 // Vite avisa con este evento cuando falla la descarga de un archivo de una pantalla (por ejemplo, tras una actualización).
 window.addEventListener('vite:preloadError', (e) => {
   e.preventDefault();
   recargarPorArchivoNuevo();
 });
 
-app.mount('#app');
-vigilarVersion();
-iniciarAccesibilidad();
+// Entrada desde el Panel Conejo (portal unificado): llega un pase firmado en el fragmento (#pase=...).
+// Se cambia por una sesión ANTES de arrancar el router, para que la primera pantalla ya vea al usuario.
+async function entrarDesdePortal() {
+  const m = location.hash.match(/pase=([^&]+)/);
+  if (!m) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  try {
+    await useAuthStore().ingresarConPase(decodeURIComponent(m[1]));
+  } catch (err) {
+    // Sin sesión: la pantalla de acceso normal queda disponible.
+    console.warn('No se pudo entrar desde el Panel Conejo:', err);
+  }
+}
+
+entrarDesdePortal().finally(() => {
+  app.use(router);
+  app.mount('#app');
+  vigilarVersion();
+  iniciarAccesibilidad();
+});
 
 // Punto de venta sin internet: el service worker guarda la aplicación en la computadora de la tienda.
 // Solo en la versión publicada (en desarrollo no se usa para no confundir los cambios).

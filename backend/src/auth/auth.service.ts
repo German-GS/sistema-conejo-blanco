@@ -1,4 +1,4 @@
-import { ForbiddenException, HttpException, HttpStatus, Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
@@ -10,6 +10,7 @@ import { Rol } from '../common/enums/rol.enum.js';
 import { generarSecretoTotp, urlOtpauth, verificarTotp } from './totp.js';
 import type { Usuario } from '../usuarios/usuario.entity.js';
 import type { JwtPayload } from './jwt-payload.interface.js';
+import { verificarPasePortal } from './portal-pase.js';
 
 // Hash de relleno: cuando el correo no existe igual se hace un bcrypt.compare
 // para que el tiempo de respuesta no delate qué correos están registrados.
@@ -150,25 +151,46 @@ export class AuthService {
     return { desactivado: true };
   }
 
-  async emitirToken(usuario: Pick<Usuario, 'id' | 'email' | 'rol' | 'versionToken'>): Promise<string> {
+  // Entrada desde el Panel Conejo: el pase firmado por el portal reemplaza al correo, la contraseña y el
+  // TOTP, y abre sesión como la cuenta del administrador del sistema designada en PORTAL_CUENTA_EMAIL.
+  async loginPortal(pase: unknown, ip?: string) {
+    const clavePublicaPem = this.config.get<string>('PORTAL_PUBLIC_KEY')?.replace(/\\n/g, '\n');
+    const email = this.config.get<string>('PORTAL_CUENTA_EMAIL');
+    if (!clavePublicaPem || !email) throw new NotFoundException();
+
+    try {
+      verificarPasePortal(pase, { clavePublicaPem, audiencia: 'blanco' });
+    } catch {
+      throw new UnauthorizedException('Pase del portal inválido o vencido.');
+    }
+    const usuario = await this.usuariosService.buscarPorEmailConPermisos(email);
+    if (!usuario?.activo || usuario.rol !== Rol.SISTEMA) throw new UnauthorizedException('La cuenta del portal no está disponible.');
+
+    await this.usuariosService.registrarLoginExitoso(usuario.id);
+    await this.bitacora.registrar({ accion: 'login_ok', usuarioId: usuario.id, usuarioEmail: usuario.email, detalle: 'desde el Panel Conejo', ip });
+    return this.armarSesion(usuario, 'portal');
+  }
+
+  async emitirToken(usuario: Pick<Usuario, 'id' | 'email' | 'rol' | 'versionToken'>, via?: 'portal'): Promise<string> {
     const payload: JwtPayload = {
       sub: usuario.id,
       email: usuario.email,
       rol: usuario.rol,
       v: usuario.versionToken,
+      ...(via ? { via } : {}),
     };
     const horas = await this.sistemaConfig.get<number>('seguridad.sesion_horas');
     return this.jwtService.signAsync(payload, { expiresIn: `${horas}h` });
   }
 
-  async armarSesion(usuario: Usuario) {
+  async armarSesion(usuario: Usuario, via?: 'portal') {
     // Set -> array acá: es la frontera hacia JSON (un Set se serializa
     // como "{}" vacío si se manda tal cual en la respuesta HTTP).
     const permisos = [...permisosEfectivos(usuario.rol, usuario.permisos ?? [])];
     const exigidos = await this.sistemaConfig.get<string[]>('seguridad.dos_pasos_roles');
 
     return {
-      accessToken: await this.emitirToken(usuario),
+      accessToken: await this.emitirToken(usuario, via),
       usuario: {
         id: usuario.id,
         nombre: usuario.nombre,
@@ -177,9 +199,9 @@ export class AuthService {
         // Encargado de tienda: al iniciar sesión entra directo al POS de esta tienda.
         tienda: usuario.ubicacion ? { id: usuario.ubicacion.id, nombre: usuario.ubicacion.nombre, codigo: usuario.ubicacion.codigo } : null,
         permisos,
-        debeCambiarClave: usuario.debeCambiarClave,
+        debeCambiarClave: via ? false : usuario.debeCambiarClave,
         totpActivo: usuario.totpActivo,
-        requiereDosPasos: exigidos.includes(usuario.rol) && !usuario.totpActivo,
+        requiereDosPasos: via ? false : exigidos.includes(usuario.rol) && !usuario.totpActivo,
       },
     };
   }

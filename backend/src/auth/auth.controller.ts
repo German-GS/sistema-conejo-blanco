@@ -26,6 +26,15 @@ export class AuthController {
     return this.authService.login(dto.email, dto.password, req.ip);
   }
 
+  // Entrada desde el Panel Conejo (portal unificado): cambia un pase firmado por una sesión.
+  // El pase es firmado, de un solo uso y vence en 2 minutos: no se puede adivinar. El límite es holgado porque
+  // detrás del proxy varias personas pueden compartir IP y cada apertura del panel gasta dos cambios.
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @Post('portal')
+  portal(@Body() body: { pase?: unknown }, @Req() req: Request) {
+    return this.authService.loginPortal(body?.pase, req.ip);
+  }
+
   @Get('me')
   @UseGuards(JwtAuthGuard)
   me(@CurrentUser() usuario: UsuarioAutenticado) {

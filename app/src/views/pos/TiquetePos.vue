@@ -20,6 +20,8 @@ const redondeo = computed(() => Number(props.venta.redondeo ?? Math.round((props
 const pagaCon = computed(() => props.venta.pagos.reduce((a, p) => a + Number(p.recibido ?? p.monto), 0));
 const vuelto = computed(() => props.venta.pagos.filter((p) => p.medio === 'efectivo' && p.recibido !== undefined).reduce((a, p) => a + Math.max(0, p.recibido - p.monto), 0));
 const varios = computed(() => props.venta.pagos.length > 1 || props.venta.pagos.some((p) => p.medio !== 'efectivo'));
+const ETIQUETA_LISTA = { promo: 'Promoción', mayorista: 'Mayorista' };
+const CLIENTE_GENERAL = '<Cliente general>';
 const detalle = (l) => [l.codigo, l.nombre, l.color && l.color !== 'Único' ? l.color : ''].filter(Boolean).join(' ');
 </script>
 
@@ -37,12 +39,13 @@ const detalle = (l) => [l.codigo, l.nombre, l.color && l.color !== 'Único' ? l.
     <p>Tiquete: {{ numeroTexto(venta) }}</p>
     <p>Fecha : {{ fecha }}</p>
     <p>Caja  : Caja 1</p>
-    <p>Cliente: &lt;Cliente general&gt;</p>
+    <p>Cliente: {{ venta.clienteNombre || CLIENTE_GENERAL }}</p>
+    <p v-if="venta.clienteCedula">Cédula: {{ venta.clienteCedula }}</p>
     <p class="fila"><span>Producto</span><span>Cant.&nbsp;&nbsp;&nbsp;&nbsp;Total</span></p>
     <hr />
     <div v-for="(l, i) in venta.lineas" :key="i" class="linea">
       <p>{{ detalle(l) }}</p>
-      <p class="fila"><span>{{ l.cantidad }}</span><span>{{ monto(l.subtotal) }}</span></p>
+      <p class="fila"><span>{{ l.cantidad }}<template v-if="l.lista === 'promo' || l.lista === 'mayorista'"> · {{ ETIQUETA_LISTA[l.lista] }}</template></span><span>{{ monto(l.subtotal) }}</span></p>
     </div>
     <hr />
     <p class="fila"><span>Sub Total:</span><span>{{ monto(subtotal) }}</span></p>

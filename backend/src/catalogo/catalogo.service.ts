@@ -304,6 +304,25 @@ export class CatalogoService {
       cambios.push(`${nombreActual} — precio de tienda: ${variante.precioTienda ? formatearColones(variante.precioTienda) : '—'} → ${nuevoPrecioTienda ? formatearColones(nuevoPrecioTienda) : '—'}`);
       cambiosTienda.push(`precio de tienda: ${variante.precioTienda ? formatearColones(variante.precioTienda) : '—'} → ${nuevoPrecioTienda ? formatearColones(nuevoPrecioTienda) : '—'}`);
     }
+    // Precios de lista 2 (promoción) y 3 (mayorista), y si el producto entra en cada una.
+    const nuevoPrecio2 = dto.precioTienda2 === undefined ? undefined : dto.precioTienda2 === null ? null : dto.precioTienda2.toFixed(2);
+    if (nuevoPrecio2 !== undefined && nuevoPrecio2 !== variante.precioTienda2) {
+      cambiosTienda.push(`precio 2 (promoción): ${variante.precioTienda2 ? formatearColones(variante.precioTienda2) : '—'} → ${nuevoPrecio2 ? formatearColones(nuevoPrecio2) : '—'}`);
+    }
+    const nuevoPrecio3 = dto.precioTienda3 === undefined ? undefined : dto.precioTienda3 === null ? null : dto.precioTienda3.toFixed(2);
+    if (nuevoPrecio3 !== undefined && nuevoPrecio3 !== variante.precioTienda3) {
+      cambiosTienda.push(`precio 3 (mayorista): ${variante.precioTienda3 ? formatearColones(variante.precioTienda3) : '—'} → ${nuevoPrecio3 ? formatearColones(nuevoPrecio3) : '—'}`);
+    }
+    if (dto.aplicaPromo !== undefined && dto.aplicaPromo !== variante.aplicaPromo) {
+      cambiosTienda.push(`entra en la promoción (precio 2): ${variante.aplicaPromo ? 'sí → no' : 'no → sí'}`);
+    }
+    if (dto.aplicaMayorista !== undefined && dto.aplicaMayorista !== variante.aplicaMayorista) {
+      cambiosTienda.push(`entra en precio mayorista (precio 3): ${variante.aplicaMayorista ? 'sí → no' : 'no → sí'}`);
+    }
+    if (dto.rebajoMaxPct !== undefined && dto.rebajoMaxPct !== variante.rebajoMaxPct) {
+      cambiosTienda.push(`rebajo máximo en caja: ${variante.rebajoMaxPct} % → ${dto.rebajoMaxPct} %`);
+      cambios.push(`${nombreActual} — rebajo máximo en caja: ${variante.rebajoMaxPct} % → ${dto.rebajoMaxPct} %`);
+    }
     const nuevoCodigo = dto.codigoBarras === undefined ? undefined : dto.codigoBarras ? dto.codigoBarras.trim() : null;
     if (nuevoCodigo !== undefined && nuevoCodigo !== variante.codigoBarras) {
       if (nuevoCodigo) await this.verificarCodigoBarrasLibre(nuevoCodigo, id);
@@ -316,6 +335,11 @@ export class CatalogoService {
     if (dto.costo !== undefined) variante.costo = dto.costo.toFixed(2);
     if (dto.activo !== undefined) variante.activo = dto.activo;
     if (nuevoPrecioTienda !== undefined) variante.precioTienda = nuevoPrecioTienda;
+    if (nuevoPrecio2 !== undefined) variante.precioTienda2 = nuevoPrecio2;
+    if (nuevoPrecio3 !== undefined) variante.precioTienda3 = nuevoPrecio3;
+    if (dto.aplicaPromo !== undefined) variante.aplicaPromo = dto.aplicaPromo;
+    if (dto.aplicaMayorista !== undefined) variante.aplicaMayorista = dto.aplicaMayorista;
+    if (dto.rebajoMaxPct !== undefined) variante.rebajoMaxPct = dto.rebajoMaxPct;
     if (nuevoCodigo !== undefined) variante.codigoBarras = nuevoCodigo;
     const guardada = await this.varianteRepo.save(variante);
 

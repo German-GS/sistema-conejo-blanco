@@ -1,4 +1,4 @@
-import { IsBoolean, IsNumber, IsOptional, IsPositive, IsString, Matches, Max, MaxLength, MinLength } from 'class-validator';
+import { IsBoolean, IsInt, IsNumber, IsOptional, IsPositive, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 
 export class ActualizarVarianteDto {
   @IsOptional()
@@ -29,6 +29,35 @@ export class ActualizarVarianteDto {
   @IsPositive()
   @Max(9_999_999_999.99)
   precioTienda?: number | null;
+
+  // Precio 2 (promoción por pares del mismo código) y precio 3 (cliente mayorista). null = quitarlo.
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive()
+  @Max(9_999_999_999.99)
+  precioTienda2?: number | null;
+
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive()
+  @Max(9_999_999_999.99)
+  precioTienda3?: number | null;
+
+  // Si el producto entra en la promoción (precio 2) y en los precios de cliente mayorista (precio 3).
+  @IsOptional()
+  @IsBoolean()
+  aplicaPromo?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  aplicaMayorista?: boolean;
+
+  // Rebajo máximo en caja, en porcentaje (0 a 100). 0 = no se rebaja.
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  rebajoMaxPct?: number;
 
   // Código de barras que lee el lector de la caja. null o vacío = quitarlo.
   @IsOptional()

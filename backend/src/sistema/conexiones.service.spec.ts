@@ -11,3 +11,14 @@ describe('describirDispositivo', () => {
     expect(describirDispositivo(null)).toBe('');
   });
 });
+
+describe('ConexionesService: invisibilidad del administrador del sistema', () => {
+  it('la consulta excluye las cuentas con perfil «sistema» (nadie las ve en esta lista)', async () => {
+    const { ConexionesService } = await import('./conexiones.service.js');
+    const consultas: string[] = [];
+    const bd = { query: async (sql: string) => { consultas.push(sql); return []; } };
+    const r = await new ConexionesService(bd as never).listar();
+    expect(consultas[0]).toMatch(/WHERE rol::text <> 'sistema'/);
+    expect(r).toMatchObject({ enLinea: 0, total: 0, cuentas: [] });
+  });
+});

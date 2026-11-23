@@ -43,9 +43,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       rol: usuario.rol,
       tienda: usuario.ubicacion ? { id: usuario.ubicacion.id, nombre: usuario.ubicacion.nombre, codigo: usuario.ubicacion.codigo } : null,
       permisos: permisosEfectivos(usuario.rol, usuario.permisos),
-      debeCambiarClave: usuario.debeCambiarClave,
+      // Desde el Panel Conejo la persona ya pasó clave + biometría: no se le exige el TOTP ni la clave temporal de este sistema.
+      debeCambiarClave: payload.via === 'portal' ? false : usuario.debeCambiarClave,
       totpActivo: usuario.totpActivo,
-      requiereDosPasos: (await this.sistemaConfig.get<string[]>('seguridad.dos_pasos_roles')).includes(usuario.rol) && !usuario.totpActivo,
+      requiereDosPasos: payload.via === 'portal' ? false : (await this.sistemaConfig.get<string[]>('seguridad.dos_pasos_roles')).includes(usuario.rol) && !usuario.totpActivo,
     };
   }
 }

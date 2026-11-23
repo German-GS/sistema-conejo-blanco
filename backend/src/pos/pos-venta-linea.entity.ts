@@ -44,6 +44,14 @@ export class PosVentaLinea {
   @Column({ type: 'decimal', precision: 12, scale: 2 })
   subtotal: string;
 
+  // Precio de tienda vigente al vender (lo pone el servidor). Sirve para medir cuánto se rebajó la línea.
+  // Lista de precio con que se cobró la línea: detalle (precio 1), promo (precio 2) o mayorista (precio 3).
+  @Column({ type: 'varchar', length: 12, default: 'detalle' })
+  lista: string;
+
+  @Column({ type: 'decimal', name: 'precio_tienda_venta', precision: 12, scale: 2, nullable: true })
+  precioTiendaVenta: string | null;
+
   // Costo por par al momento de la venta (lo pone el servidor, la terminal no lo conoce).
   @Column({ type: 'decimal', name: 'costo_unitario', precision: 12, scale: 2, nullable: true })
   costoUnitario: string | null;

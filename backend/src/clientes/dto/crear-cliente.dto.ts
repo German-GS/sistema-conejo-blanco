@@ -1,4 +1,4 @@
-import { IsEmail, IsEnum, IsNumber, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsEmail, IsEnum, IsNumber, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { TipoIdentificacion } from '../../common/enums/tipo-identificacion.enum.js';
 import { Provincia } from '../../common/enums/provincia.enum.js';
 
@@ -46,4 +46,9 @@ export class CrearClienteDto {
   @Min(0)
   @Max(100)
   descuentoPorcentaje?: number;
+
+  // Cliente mayorista: compra al precio 3 de los productos que lo tengan (a cualquier cantidad).
+  @IsOptional()
+  @IsBoolean()
+  esMayorista?: boolean;
 }

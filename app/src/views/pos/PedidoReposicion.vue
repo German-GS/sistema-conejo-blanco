@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue';
-import { Minus, Package, Plus, Search, X } from '@lucide/vue';
+import { Minus, Package, Plus, Search, Trash2, X } from '@lucide/vue';
 import { API_URL } from '../../lib/api.js';
 import { useAuthStore } from '../../stores/auth.js';
 import { formatearColones } from '../../lib/format.js';
@@ -37,7 +37,9 @@ function agregarOtro(v) {
 }
 const incluidas = computed(() => lineas.value.filter((l) => l.incluir && Number(l.cantidad) > 0));
 const totalPares = computed(() => incluidas.value.reduce((a, l) => a + Number(l.cantidad), 0));
-const cambiar = (l, d) => (l.cantidad = Math.max(1, Number(l.cantidad || 0) + d));
+const cambiar = (l, d) => (l.cantidad = Math.max(0, Number(l.cantidad || 0) + d));
+// Quita la línea de la lista (no se pide, aunque el sistema la haya sugerido).
+const quitarLinea = (l) => (lineas.value = lineas.value.filter((x) => x !== l));
 
 async function enviar() {
   error.value = '';
@@ -158,13 +160,13 @@ const enCamino = computed(() => remotos.value.filter((o) => o.puedeRecibir).leng
           <table class="mt-3 w-full text-base">
             <thead><tr class="border-b border-slate-200 text-left text-xs text-slate-500"><th class="w-8 py-1"></th><th class="py-1 pr-2">Producto</th><th class="py-1 pr-2 text-right">En tienda</th><th class="py-1 pr-2 text-right">Mínimo</th><th class="py-1 pr-2 text-right">En bodega</th><th class="py-1 text-right">Pedir (pares)</th></tr></thead>
             <tbody>
-              <tr v-for="l in lineas" :key="l.varianteId" class="border-b border-slate-100" :class="l.incluir ? '' : 'opacity-50'">
+              <tr v-for="l in lineas" :key="l.varianteId" class="border-b border-slate-100" :class="l.incluir && Number(l.cantidad) > 0 ? '' : 'opacity-50'">
                 <td class="py-1.5"><input v-model="l.incluir" type="checkbox" class="size-5" :aria-label="`Incluir ${l.codigo} ${l.color}`" /></td>
                 <td class="py-1.5 pr-2"><span class="font-semibold">{{ l.codigo }} · {{ l.color }}</span><span v-if="l.prueba" class="ml-1 rounded-full bg-amber-500 px-2 text-xs font-extrabold text-white">PRUEBA</span><span v-if="l.stock <= 0" class="ml-1 rounded bg-red-100 px-1.5 text-xs font-semibold text-red-700">Agotado</span><span v-else-if="l.minimo > 0 && l.stock <= l.minimo" class="ml-1 rounded bg-amber-100 px-1.5 text-xs font-semibold text-amber-800">Bajo</span><span v-if="l.manual" class="ml-1 text-xs text-slate-500">agregado</span></td>
                 <td class="py-1.5 pr-2 text-right font-semibold" :class="l.stock <= 0 ? 'text-red-600' : ''">{{ l.stock }}</td>
                 <td class="py-1.5 pr-2 text-right text-slate-500">{{ l.minimo || '—' }}</td>
                 <td class="py-1.5 pr-2 text-right" :class="l.bodega <= 0 ? 'text-red-600' : 'text-slate-600'">{{ l.bodega <= 0 ? 'sin existencias' : l.bodega }}</td>
-                <td class="py-1.5"><span class="flex items-center justify-end gap-1"><button type="button" class="rounded border border-slate-300 p-1" aria-label="Menos" @click="cambiar(l, -12)"><Minus class="h-3.5 w-3.5" /></button><input v-model="l.cantidad" type="number" min="1" step="1" class="input !min-h-11 !w-24 text-right text-lg font-bold" /><button type="button" class="rounded border border-slate-300 p-1" aria-label="Más una docena" @click="cambiar(l, 12)"><Plus class="h-3.5 w-3.5" /></button></span></td>
+                <td class="py-1.5"><span class="flex items-center justify-end gap-1"><button type="button" class="rounded border border-slate-300 p-1" aria-label="Menos una docena" @click="cambiar(l, -12)"><Minus class="h-3.5 w-3.5" /></button><input v-model="l.cantidad" type="number" min="0" step="1" class="input !min-h-11 !w-24 text-right text-lg font-bold" :aria-label="`Cantidad de ${l.codigo} ${l.color}`" /><button type="button" class="rounded border border-slate-300 p-1" aria-label="Más una docena" @click="cambiar(l, 12)"><Plus class="h-3.5 w-3.5" /></button><button type="button" class="ml-1 rounded border border-red-300 p-1 text-red-600 hover:bg-red-50" aria-label="Quitar de la lista" title="Quitar de la lista" @click="quitarLinea(l)"><Trash2 class="h-3.5 w-3.5" /></button></span><p v-if="Number(l.cantidad) === 0" class="mt-0.5 text-right text-xs font-semibold text-slate-500">No se pide</p></td>
               </tr>
               <tr v-if="!lineas.length"><td colspan="6" class="py-4 text-center text-sm text-green-700">Ningún producto está agotado ni en su mínimo. Si necesita algo más, búsquelo abajo.</td></tr>
             </tbody>

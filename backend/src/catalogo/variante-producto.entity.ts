@@ -41,6 +41,24 @@ export class VarianteProducto {
   @Column({ type: 'decimal', name: 'precio_tienda', precision: 12, scale: 2, nullable: true })
   precioTienda: string | null;
 
+  // Precio 2 (promoción por pares del mismo código) y precio 3 (cliente mayorista). Solo se usan si el producto los
+  // tiene marcados (aplicaPromo / aplicaMayorista); sin marca, el producto se vende siempre al precio 1.
+  @Column({ type: 'decimal', name: 'precio_tienda_2', precision: 12, scale: 2, nullable: true })
+  precioTienda2: string | null;
+
+  @Column({ type: 'decimal', name: 'precio_tienda_3', precision: 12, scale: 2, nullable: true })
+  precioTienda3: string | null;
+
+  @Column({ type: 'boolean', name: 'aplica_promo', default: false })
+  aplicaPromo: boolean;
+
+  @Column({ type: 'boolean', name: 'aplica_mayorista', default: false })
+  aplicaMayorista: boolean;
+
+  // Rebajo máximo en caja, en porcentaje sobre el precio de tienda (0 = no se puede rebajar). Nunca se vende por debajo del costo.
+  @Column({ type: 'int', name: 'rebajo_max_pct', default: 0 })
+  rebajoMaxPct: number;
+
   // Lo que lee el lector de código en la caja. Si está vacío, el POS busca por código de producto y color.
   @Column({ type: 'varchar', name: 'codigo_barras', length: 40, nullable: true, unique: true })
   codigoBarras: string | null;

@@ -48,4 +48,9 @@ export class ActualizarClienteDto {
   @Min(0)
   @Max(100)
   descuentoPorcentaje?: number;
+
+  // Cliente mayorista: compra al precio 3 de los productos que lo tengan (a cualquier cantidad).
+  @IsOptional()
+  @IsBoolean()
+  esMayorista?: boolean;
 }

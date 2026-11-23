@@ -39,6 +39,17 @@ export class PosCaja {
   @Column({ type: 'decimal', name: 'efectivo_contado', precision: 12, scale: 2, nullable: true })
   efectivoContado: string | null;
 
+  // Cuántos billetes y monedas de cada denominación se contaron al cerrar (clave = valor de la denominación en colones).
+  @Column({ type: 'jsonb', name: 'desglose_contado', nullable: true })
+  desgloseContado: Record<string, number> | null;
+
+  // Tarjeta, SINPE y transferencia: lo que dice el voucher o los SINPE (contado) y lo que el sistema registró (esperado).
+  @Column({ type: 'jsonb', name: 'medios_contados', nullable: true })
+  mediosContados: Record<string, number> | null;
+
+  @Column({ type: 'jsonb', name: 'medios_esperados', nullable: true })
+  mediosEsperados: Record<string, number> | null;
+
   // Contado − esperado: negativo = faltante, positivo = sobrante.
   @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true })
   diferencia: string | null;

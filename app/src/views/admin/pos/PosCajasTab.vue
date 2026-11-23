@@ -16,6 +16,8 @@ const tienda = ref('');
 const cajas = ref([]);
 const error = ref('');
 const crc = (v) => (v === null || v === undefined ? '—' : new Intl.NumberFormat('es-CR', { style: 'currency', currency: 'CRC', maximumFractionDigits: 0 }).format(v));
+// Desglose del conteo al cerrar, por denominación: «2 × ₡10 000 · 5 × ₡500».
+const textoDesglose = (d) => Object.entries(d ?? {}).sort((a, b) => Number(b[0]) - Number(a[0])).map(([v, n]) => `${n} × ₡${Number(v).toLocaleString('es-CR')}`).join(' · ');
 
 async function cargar() {
   const q = new URLSearchParams();
@@ -53,7 +55,7 @@ watch([desde, hasta, tienda], cargar);
           <tr v-for="c in cajas" :key="c.id" class="border-b border-slate-100">
             <td class="py-1 pr-2">{{ c.tienda }}</td><td class="py-1 pr-2">{{ c.cajero }}</td><td class="py-1 pr-2">{{ c.abiertaEn }}</td>
             <td class="py-1 pr-2">{{ c.cerradaEn ?? 'Abierta' }}</td><td class="py-1 pr-2 text-right tabular-nums">{{ crc(c.ventas) }}</td>
-            <td class="py-1 pr-2 text-right tabular-nums">{{ crc(c.efectivoEsperado) }}</td><td class="py-1 pr-2 text-right tabular-nums">{{ crc(c.efectivoContado) }}</td>
+            <td class="py-1 pr-2 text-right tabular-nums">{{ crc(c.efectivoEsperado) }}</td><td class="py-1 pr-2 text-right tabular-nums">{{ crc(c.efectivoContado) }}<span v-if="c.desgloseContado" class="block text-xs text-slate-500">{{ textoDesglose(c.desgloseContado) }}</span><span v-for="m in ['tarjeta', 'sinpe', 'transferencia']" v-show="c.mediosContados && c.mediosContados[m] !== undefined" :key="m" class="block text-xs text-slate-500">{{ { tarjeta: 'Tarjeta', sinpe: 'SINPE', transferencia: 'Transf.' }[m] }}: voucher {{ crc(c.mediosContados?.[m]) }} · sistema {{ crc(c.mediosEsperados?.[m]) }}</span></td>
             <td class="py-1 text-right font-semibold tabular-nums" :class="c.diferencia === null ? '' : c.diferencia < 0 ? 'text-red-600' : c.diferencia > 0 ? 'text-amber-600' : 'text-green-600'">{{ c.diferencia === null ? '—' : crc(c.diferencia) }}</td>
           </tr>
           <tr v-if="!cajas.length"><td colspan="8" class="py-3 text-slate-500">No hay turnos en este rango.</td></tr>

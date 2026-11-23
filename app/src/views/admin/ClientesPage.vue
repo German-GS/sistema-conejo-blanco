@@ -65,6 +65,7 @@ const formulario = reactive({
   direccion: '',
   provincia: '',
   descuentoPorcentaje: '',
+  esMayorista: false,
 });
 
 // Nombre/cédula/teléfono/tipo de identificación/correo son obligatorios:
@@ -105,6 +106,7 @@ function abrirNuevo() {
     direccion: '',
     provincia: '',
     descuentoPorcentaje: '',
+    esMayorista: false,
   });
   formularioAbierto.value = true;
 }
@@ -121,6 +123,7 @@ function abrirEditar(cliente) {
     direccion: cliente.direccion ?? '',
     provincia: cliente.provincia ?? '',
     descuentoPorcentaje: cliente.descuentoPorcentaje ?? '',
+    esMayorista: !!cliente.esMayorista,
   });
   formularioAbierto.value = true;
 }
@@ -139,6 +142,7 @@ async function guardar() {
       direccion: formulario.direccion.trim() || undefined,
       provincia: formulario.provincia || undefined,
       descuentoPorcentaje: formulario.descuentoPorcentaje !== '' ? Number(formulario.descuentoPorcentaje) : undefined,
+      esMayorista: formulario.esMayorista,
     };
     if (editandoId.value) {
       await api.patch(`/clientes/${editandoId.value}`, datos);
@@ -235,6 +239,10 @@ async function alternarActivo(cliente, event) {
         </p>
         <input v-model="formulario.descuentoPorcentaje" type="number" min="0" max="100" step="0.01" placeholder="Ej. 10" class="input" />
       </div>
+      <label class="flex items-start gap-2 text-sm text-slate-700">
+        <input v-model="formulario.esMayorista" type="checkbox" class="mt-1 size-4" />
+        <span><b>Cliente mayorista.</b> En la caja compra al precio 3 de cada producto que lo tenga marcado, a cualquier cantidad (no se le aplica la promoción de pares).</span>
+      </label>
       <p v-if="error" class="text-sm font-medium text-red-600">{{ error }}</p>
       <div class="flex gap-2">
         <button type="button" class="btn-secondary flex-1" @click="formularioAbierto = false">Cancelar</button>
@@ -282,6 +290,7 @@ async function alternarActivo(cliente, event) {
               {{ cliente.cedula }} · {{ cliente.telefono }} · {{ cliente.email }}
               <span v-if="cliente.provincia"> · {{ etiquetaProvincia(cliente.provincia) }}</span>
             </p>
+            <p v-if="cliente.esMayorista" class="text-sm font-medium text-violet-700">Mayorista: precio 3 en la caja</p>
             <p v-if="Number(cliente.descuentoPorcentaje) > 0" class="text-sm font-medium text-teal-700">
               Descuento asignado: {{ Number(cliente.descuentoPorcentaje) }}%
             </p>
