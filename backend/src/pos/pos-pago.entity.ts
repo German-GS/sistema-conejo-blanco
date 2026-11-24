@@ -1,7 +1,7 @@
 import { Column, Entity, JoinColumn, ManyToOne, PrimaryGeneratedColumn, type Relation } from 'typeorm';
 import { PosVenta } from './pos-venta.entity.js';
 
-export const MEDIOS_POS = ['efectivo', 'tarjeta', 'sinpe', 'transferencia'] as const;
+export const MEDIOS_POS = ['efectivo', 'tarjeta', 'sinpe', 'transferencia', 'nota_credito'] as const;
 export type MedioPos = (typeof MEDIOS_POS)[number];
 
 @Entity({ name: 'pos_pagos' })

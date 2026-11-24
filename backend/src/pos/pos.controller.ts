@@ -13,9 +13,10 @@ import { PosService } from './pos.service.js';
 import { OrdenesTiendaService } from './ordenes-tienda.service.js';
 import { PruebasPosService } from './pruebas-pos.service.js';
 import { PerfilesTiendaService } from './perfiles-tienda.service.js';
+import { NotasCreditoTiendaService } from './notas-credito-tienda.service.js';
 import { Req } from '@nestjs/common';
 import type { Request } from 'express';
-import { RegistrarClientePosDto, RegistrarProveedorPosDto, ActualizarPerfilTiendaDto, ActualizarPosConfigDto, AnularPosVentaDto, EstadoOrdenDto, NotaOrdenDto, RecibirTiendaDto, RevisarOrdenDto, SincronizarPosDto } from './dto/pos.dto.js';
+import { CrearNotaCreditoPosDto, RegistrarClientePosDto, RegistrarProveedorPosDto, ActualizarPerfilTiendaDto, ActualizarPosConfigDto, AnularPosVentaDto, EstadoOrdenDto, NotaOrdenDto, RecibirTiendaDto, RevisarOrdenDto, SincronizarPosDto } from './dto/pos.dto.js';
 
 @Modulo('pos')
 @Controller('pos')
@@ -26,6 +27,7 @@ export class PosController {
     private readonly ordenes: OrdenesTiendaService,
     private readonly pruebas: PruebasPosService,
     private readonly perfiles: PerfilesTiendaService,
+    private readonly notasCredito: NotasCreditoTiendaService,
   ) {}
 
   // ---- Terminal de la tienda (cajero, gerencia y administrador del sistema)
@@ -42,6 +44,28 @@ export class PosController {
   @RequireRole(Rol.ENCARGADO_TIENDA, Rol.ADMINISTRACION)
   catalogo(@Param('ubicacionId', ParseUUIDPipe) ubicacionId: string, @CurrentUser() usuario: UsuarioAutenticado) {
     return this.pos.catalogo(usuario, ubicacionId);
+  }
+
+  // Notas de crédito desde la caja: buscar el tiquete por su número, devolver pares y ver las notas de la tienda.
+  @Get('notas-credito/tiquete')
+  @UseGuards(RolesGuard)
+  @RequireRole(Rol.ENCARGADO_TIENDA, Rol.ADMINISTRACION)
+  buscarTiqueteNota(@Query('ubicacionId', ParseUUIDPipe) ubicacionId: string, @Query('numero') numero: string, @CurrentUser() usuario: UsuarioAutenticado) {
+    return this.notasCredito.buscarTiquete(usuario, ubicacionId, numero ?? '');
+  }
+
+  @Post('notas-credito')
+  @UseGuards(RolesGuard)
+  @RequireRole(Rol.ENCARGADO_TIENDA, Rol.ADMINISTRACION)
+  crearNotaCredito(@Body() dto: CrearNotaCreditoPosDto, @CurrentUser() usuario: UsuarioAutenticado) {
+    return this.notasCredito.crear(usuario, dto);
+  }
+
+  @Get('notas-credito')
+  @UseGuards(RolesGuard)
+  @RequireRole(Rol.ENCARGADO_TIENDA, Rol.ADMINISTRACION)
+  listarNotasCredito(@Query('ubicacionId', ParseUUIDPipe) ubicacionId: string, @CurrentUser() usuario: UsuarioAutenticado) {
+    return this.notasCredito.listar(usuario, ubicacionId);
   }
 
   // Proveedores de la tienda (desde la caja): la tienda ve y registra solo los suyos.

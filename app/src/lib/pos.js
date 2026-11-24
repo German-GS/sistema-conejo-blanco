@@ -310,6 +310,24 @@ export function movimientosDeCaja(cajaId) {
   };
 }
 
+// Notas de crédito desde la caja (necesitan internet para crearlas; las notas con saldo bajan con el catálogo).
+export async function buscarTiqueteNota(numero) {
+  if (!pos.tienda) throw new Error('Esta terminal no tiene tienda asignada.');
+  if (!navigator.onLine || !pos.enLinea) throw new Error('Las notas de crédito se hacen con internet.');
+  return api.get(`/pos/notas-credito/tiquete?ubicacionId=${pos.tienda.id}&numero=${encodeURIComponent(numero)}`);
+}
+
+export async function crearNotaCredito(tiquete, motivo, lineas) {
+  if (!navigator.onLine || !pos.enLinea) throw new Error('Las notas de crédito se hacen con internet.');
+  const r = await api.post('/pos/notas-credito', { ubicacionId: pos.tienda.id, numeroTiquete: tiquete.numeroTexto, motivo, lineas });
+  if (pos.catalogo) {
+    pos.catalogo.notasCredito = [...(pos.catalogo.notasCredito ?? []), { codigo: r.codigo, saldo: r.saldo }];
+    await dbPut('kv', JSON.parse(JSON.stringify(pos.catalogo)), 'catalogo');
+  }
+  void registrarActividad('nota_credito_creada', `Nota de crédito ${r.codigo} por ${formatearColones(r.total)} sobre ${tiquete.numeroTexto}: ${motivo}`);
+  return r;
+}
+
 // Registra un cliente desde la caja (necesita internet) y lo deja en la lista de la terminal al instante.
 export async function registrarClienteCaja(datos) {
   if (!navigator.onLine || !pos.enLinea) throw new Error('Para registrar un cliente necesita internet. Espere a que vuelva la conexión.');
@@ -387,6 +405,13 @@ export async function cobrar(carrito, pagos, cajero, cliente = null) {
   if (!pos.tienda) throw new Error('Esta terminal no tiene tienda asignada.');
   if (!pos.caja) throw new Error('Abra la caja antes de vender.');
   if (!carrito.length) throw new Error('El tiquete está vacío.');
+  const notasUsadas = pagos.filter((p) => p.medio === 'nota_credito');
+  for (const p of notasUsadas) {
+    const codigo = String(p.referencia ?? '').trim().toUpperCase();
+    if (!codigo) throw new Error('Escriba el código de la nota de crédito (por ejemplo NC-T01-000001).');
+    const nota = (pos.catalogo?.notasCredito ?? []).find((n) => n.codigo === codigo);
+    if (nota && Number(nota.saldo) + 0.001 < Number(p.monto)) throw new Error(`La nota ${codigo} tiene saldo de ${formatearColones(nota.saldo)}: no alcanza para ${formatearColones(p.monto)}.`);
+  }
   const esPrueba = carrito.every((l) => l.prueba);
   if (!esPrueba && carrito.some((l) => l.prueba)) throw new Error('No se pueden mezclar productos de prueba con productos reales en el mismo tiquete.');
   const lineas = carrito.map((l) => ({ varianteId: l.varianteId, codigo: l.codigo, nombre: l.nombre, color: l.color, cantidad: l.cantidad, precioUnitario: l.precio, descuento: 0, subtotal: redondear(l.precio * l.cantidad), lista: l.lista ?? 'detalle' }));
@@ -417,6 +442,12 @@ export async function cobrar(carrito, pagos, cajero, cliente = null) {
     enviada: false,
   };
   pos.ultimoNumero = numero;
+  for (const p of notasUsadas) {
+    const codigo = String(p.referencia ?? '').trim().toUpperCase();
+    const nota = (pos.catalogo?.notasCredito ?? []).find((n) => n.codigo === codigo);
+    if (nota) nota.saldo = redondear(Math.max(0, Number(nota.saldo) - Number(p.monto)));
+  }
+  if (notasUsadas.length && pos.catalogo) await dbPut('kv', JSON.parse(JSON.stringify(pos.catalogo)), 'catalogo');
   await Promise.all([dbPut('ventas', JSON.parse(JSON.stringify(venta))), dbPut('kv', numero, 'ultimoNumero')]);
   pos.ventas.push(venta);
   void sincronizar();

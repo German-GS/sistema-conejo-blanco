@@ -472,3 +472,36 @@ export class RegistrarProveedorPosDto extends CrearProveedorDto {
   @IsUUID()
   declare ubicacionId: string;
 }
+
+export class LineaNotaCreditoPosDto {
+  @IsUUID()
+  varianteId: string;
+
+  @IsInt()
+  @Min(0)
+  @Max(10000)
+  cantidad: number;
+}
+
+// Nota de crédito desde la caja: devuelve pares de un tiquete (por su número) y deja un saldo a favor.
+export class CrearNotaCreditoPosDto {
+  @IsUUID()
+  ubicacionId: string;
+
+  @IsString()
+  @MinLength(3)
+  @MaxLength(20)
+  numeroTiquete: string;
+
+  @IsString()
+  @MinLength(5)
+  @MaxLength(200)
+  motivo: string;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(300)
+  @ValidateNested({ each: true })
+  @Type(() => LineaNotaCreditoPosDto)
+  lineas: LineaNotaCreditoPosDto[];
+}

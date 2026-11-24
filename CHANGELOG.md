@@ -7,6 +7,11 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.34.0 — 24 nov 2026 — Notas de crédito desde la caja y ventas por día
+- **Notas de crédito desde la caja.** En la caja, «Notas de crédito» busca el tiquete por su número (T01-000123), permite devolver pares (hasta lo que quedó disponible) y deja una nota con su código (NC-T01-000001) y un saldo a favor del cliente. Los pares vuelven al inventario de la tienda, el ingreso de la venta se revierte y el saldo queda contabilizado (cuenta 2600, notas de crédito por aplicar). No se devuelve efectivo: la nota se aplica en otra compra.
+- **Pagar con nota de crédito.** En el cobro hay un medio nuevo, «Nota de crédito». Se escribe el código de la nota y el saldo baja. Si la nota no alcanza, la venta se guarda y queda marcada para revisión.
+- **Ventas por día.** El botón «Ventas de hoy» pasa a llamarse «Ventas». Se escoge el día (con Hoy y Ayer), y se ve el resumen del día, lo vendido por código, color, pares y monto, y la lista de tiquetes con su reimpresión.
+
 ## 1.33.2 — 24 nov 2026 — Entradas de mercadería con número de orden o factura y notas de crédito por número de factura
 - **Entradas desde la tienda con respaldo.** Cada entrada de inventario que hace la tienda pide el número de la orden o factura que la respalda. Sin ese número no se guarda, y queda en el registro que ve administración. La tienda sigue sin poder bajar existencias.
 - **Notas de crédito por número de factura.** En Notas de crédito, la nueva sección «Nueva nota de crédito» busca la factura por su número (o sus últimos dígitos), muestra cliente, fecha y total, y crea la nota con su motivo. Usa la misma anulación de siempre: devuelve la mercadería al inventario y revierte el asiento de la venta.

@@ -17,6 +17,7 @@ export const CUENTA_TIENDA = {
   GASTO_TRANSPORTE: '5913',
   GASTO_PAPELERIA: '5914',
   GASTO_OTROS: '5915',
+  SALDOS_CLIENTES: '2600', // notas de crédito de la tienda por aplicar (saldo a favor del cliente)
 } as const;
 
 export interface CuentaTienda {
@@ -39,6 +40,7 @@ export const CUENTAS_TIENDA: Record<string, CuentaTienda> = {
   '5913': { codigo: '5913', nombre: 'Gasto: transporte', naturaleza: 'deudora', cuentaEmpresa: '5900' },
   '5914': { codigo: '5914', nombre: 'Gasto: papelería', naturaleza: 'deudora', cuentaEmpresa: '5900' },
   '5915': { codigo: '5915', nombre: 'Gasto: otros', naturaleza: 'deudora', cuentaEmpresa: '5900' },
+  '2600': { codigo: '2600', nombre: 'Notas de crédito por aplicar', naturaleza: 'acreedora', cuentaEmpresa: '2600' },
 };
 
 // Categorías que puede escoger quien registra un gasto de la tienda.

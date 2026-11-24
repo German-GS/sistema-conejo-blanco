@@ -23,6 +23,7 @@ import { AjustesTiendaService } from './ajustes-tienda.service.js';
 import { PerfilesTiendaService } from './perfiles-tienda.service.js';
 import { EspejoPruebaService } from './espejo-prueba.service.js';
 import { ClientesService } from '../clientes/clientes.service.js';
+import { NotasCreditoTiendaService } from './notas-credito-tienda.service.js';
 import type { RegistrarClientePosDto, RegistrarProveedorPosDto } from './dto/pos.dto.js';
 import { ProveedoresService } from '../proveedores/proveedores.service.js';
 import { LibroTiendaService } from './libro-tienda/libro-tienda.service.js';
@@ -76,6 +77,7 @@ export class PosService {
     private readonly libro: LibroTiendaService,
     private readonly clientes: ClientesService,
     private readonly proveedores: ProveedoresService,
+    private readonly notasCredito: NotasCreditoTiendaService,
     @InjectRepository(PosVenta) private readonly ventaRepo: Repository<PosVenta>,
     @InjectRepository(PosCaja) private readonly cajaRepo: Repository<PosCaja>,
     @InjectRepository(PosConfiguracion) private readonly configRepo: Repository<PosConfiguracion>,
@@ -174,6 +176,8 @@ export class PosService {
       ordenesRecientes: recientes,
       promoMinimoPares: PROMO_MINIMO_PARES,
       clientes,
+      // Notas de crédito de la tienda con saldo (para cobrarlas también sin internet).
+      notasCredito: await this.dataSource.query(`SELECT codigo, saldo::float8 AS saldo FROM pos_notas_credito WHERE ubicacion_id = $1 AND saldo > 0 ORDER BY numero`, [ubicacionId]),
       // Proveedores de esta tienda (para escogerlos en un gasto, también sin internet).
       proveedores: await this.dataSource.query(`SELECT id, nombre, cedula, condiciones_pago AS "condicionesPago" FROM proveedores WHERE activo AND ubicacion_id = $1 ORDER BY nombre`, [ubicacionId]),
       // Cuentas bancarias a donde se pueden llevar los depósitos (la caja general no cuenta).
@@ -429,8 +433,9 @@ export class PosService {
       numero = n;
     }
     // Control de precios: la terminal cobra con el catálogo que tenía guardado; si el precio no coincide con el actual, queda marcado.
+    const alertasNc = await this.notasCredito.aplicarEnVenta(manager, tienda.id, v.pagos);
     const distintos = lineas.filter((x) => x.lista === 'detalle' && (x.variante.precioTienda === null || Math.abs(Number(x.variante.precioTienda) - redondear(x.l.precioUnitario)) > 0.001)).length;
-    const alerta = [distintos ? `${distintos} línea(s) con precio distinto al de tienda actual` : null, ...alertasLista, ...rebajas].filter(Boolean).join(' · ') || null;
+    const alerta = [distintos ? `${distintos} línea(s) con precio distinto al de tienda actual` : null, ...alertasLista, ...alertasNc, ...rebajas].filter(Boolean).join(' · ') || null;
     const cajeroId = await this.cajeroValido(v.cajeroId, usuarioId);
     const cajaId = v.cajaId && (await manager.exists(PosCaja, { where: { id: v.cajaId } })) ? v.cajaId : null;
 
@@ -526,7 +531,8 @@ export class PosService {
         if (banco?.cuentaContable) codigo = banco.cuentaContable.codigo;
       }
       const monto = redondear(Number(p.monto));
-      if (codigo) lineasTienda.push({ cuenta: CUENTA_TIENDA.COBROS_ELECTRONICOS, debe: monto, cuentaEmpresa: codigo });
+      if (p.medio === 'nota_credito') lineasTienda.push({ cuenta: CUENTA_TIENDA.SALDOS_CLIENTES, debe: monto });
+      else if (codigo) lineasTienda.push({ cuenta: CUENTA_TIENDA.COBROS_ELECTRONICOS, debe: monto, cuentaEmpresa: codigo });
       else lineasTienda.push({ cuenta: CUENTA_TIENDA.GAVETA, debe: monto });
     }
     const total = Number(venta.total);
