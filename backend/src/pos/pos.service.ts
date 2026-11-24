@@ -299,7 +299,7 @@ export class PosService {
     if (caja.cerradaEn) return;
     const [{ efectivo }] = await this.dataSource.query(
       `SELECT COALESCE(SUM(p.monto), 0)::float8 AS efectivo FROM pos_pagos p JOIN pos_ventas v ON v.id = p.venta_id
-       WHERE v.caja_id = $1 AND v.estado = 'vigente' AND NOT v.es_prueba AND p.medio = 'efectivo'`,
+       WHERE v.caja_id = $1 AND v.estado = 'vigente' AND p.medio = 'efectivo'`,
       [c.id],
     );
     // Gastos y depósitos salen de la gaveta: el efectivo esperado los descuenta.
@@ -309,7 +309,7 @@ export class PosService {
     // Otros medios: lo que suma el sistema en cada uno y lo que se contó del voucher / SINPE.
     const porMedio: Array<{ medio: string; total: string }> = await this.dataSource.query(
       `SELECT p.medio, COALESCE(SUM(p.monto), 0)::text AS total FROM pos_pagos p JOIN pos_ventas v ON v.id = p.venta_id
-       WHERE v.caja_id = $1 AND v.estado = 'vigente' AND NOT v.es_prueba AND p.medio <> 'efectivo' GROUP BY p.medio`,
+       WHERE v.caja_id = $1 AND v.estado = 'vigente' AND p.medio <> 'efectivo' GROUP BY p.medio`,
       [c.id],
     );
     const mediosEsperados: Record<string, number> = { tarjeta: 0, sinpe: 0, transferencia: 0 };
@@ -600,6 +600,7 @@ export class PosService {
 
   async listar(f: { desde?: string; hasta?: string; ubicacionId?: string; estado?: string; pruebas?: boolean }) {
     const [desde, hasta] = this.rango(f);
+    const pruebas = Boolean(f.pruebas) || (await this.obtenerConfig()).modoPrueba;
     const filas: Array<Record<string, unknown>> = await this.dataSource.query(
       `SELECT v.id, v.numero, u.codigo AS "tiendaCodigo", u.nombre AS tienda, to_char(v.fecha AT TIME ZONE '${ZONA}', 'YYYY-MM-DD HH24:MI') AS fecha,
               us.nombre AS cajero, v.cliente_nombre AS cliente, v.total::float8 AS total, v.estado, v.creada_sin_conexion AS "sinConexion", v.alerta, v.es_prueba AS prueba,
@@ -609,7 +610,7 @@ export class PosService {
        WHERE ($1::text IS NULL OR to_char(v.fecha AT TIME ZONE '${ZONA}', 'YYYY-MM-DD') >= $1) AND ($2::text IS NULL OR to_char(v.fecha AT TIME ZONE '${ZONA}', 'YYYY-MM-DD') <= $2)
          AND ($3::uuid IS NULL OR v.ubicacion_id = $3::uuid) AND ($4::text IS NULL OR v.estado = $4) AND ($5::boolean OR NOT v.es_prueba)
        ORDER BY v.fecha DESC LIMIT 300`,
-      [desde, hasta, f.ubicacionId || null, f.estado || null, Boolean(f.pruebas)],
+      [desde, hasta, f.ubicacionId || null, f.estado || null, pruebas],
     );
     return filas.map((x) => ({ ...x, numeroTexto: numeroTexto(String(x.tiendaCodigo), Number(x.numero)) }));
   }
@@ -663,6 +664,7 @@ export class PosService {
 
   async lineasParaInforme(f: { desde?: string; hasta?: string; ubicacionId?: string; pruebas?: boolean }) {
     const [desde, hasta] = this.rango(f);
+    const pruebas = Boolean(f.pruebas) || (await this.obtenerConfig()).modoPrueba;
     const filas: Array<Record<string, unknown>> = await this.dataSource.query(
       `SELECT u.codigo AS "tiendaCodigo", v.numero, to_char(v.fecha AT TIME ZONE '${ZONA}', 'YYYY-MM-DD') AS fecha, to_char(v.fecha AT TIME ZONE '${ZONA}', 'HH24:MI') AS hora,
               u.nombre AS tienda, us.nombre AS cajero, v.estado, v.es_prueba AS prueba, v.creada_sin_conexion AS "sinConexion",
@@ -674,7 +676,7 @@ export class PosService {
        WHERE ($1::text IS NULL OR to_char(v.fecha AT TIME ZONE '${ZONA}', 'YYYY-MM-DD') >= $1) AND ($2::text IS NULL OR to_char(v.fecha AT TIME ZONE '${ZONA}', 'YYYY-MM-DD') <= $2)
          AND ($3::uuid IS NULL OR v.ubicacion_id = $3::uuid) AND ($4::boolean OR NOT v.es_prueba)
        ORDER BY v.fecha, v.numero, p.codigo, va.color LIMIT 20000`,
-      [desde, hasta, f.ubicacionId || null, Boolean(f.pruebas)],
+      [desde, hasta, f.ubicacionId || null, pruebas],
     );
     return filas.map((x) => ({ ...x, tiquete: numeroTexto(String(x.tiendaCodigo), Number(x.numero)) }));
   }
@@ -706,8 +708,9 @@ export class PosService {
 
   async resumen(f: { desde?: string; hasta?: string; ubicacionId?: string; pruebas?: boolean }) {
     const [desde, hasta] = this.rango(f);
+    const pruebas = Boolean(f.pruebas) || (await this.obtenerConfig()).modoPrueba;
     const donde = `v.estado = 'vigente' AND ($4::boolean OR NOT v.es_prueba) AND ($1::text IS NULL OR to_char(v.fecha AT TIME ZONE '${ZONA}', 'YYYY-MM-DD') >= $1) AND ($2::text IS NULL OR to_char(v.fecha AT TIME ZONE '${ZONA}', 'YYYY-MM-DD') <= $2) AND ($3::uuid IS NULL OR v.ubicacion_id = $3::uuid)`;
-    const p = [desde, hasta, f.ubicacionId || null, Boolean(f.pruebas)];
+    const p = [desde, hasta, f.ubicacionId || null, pruebas];
     const [[k], porMedio, porDia, porTienda, topProductos, [anuladas], pendientes] = await Promise.all([
       this.dataSource.query(`SELECT COALESCE(SUM(v.total), 0)::float8 AS total, COUNT(*)::int AS tiquetes, COALESCE(SUM((SELECT SUM(l.cantidad) FROM pos_venta_lineas l WHERE l.venta_id = v.id)), 0)::int AS pares FROM pos_ventas v WHERE ${donde}`, p),
       this.dataSource.query(`SELECT pg.medio AS etiqueta, SUM(pg.monto)::float8 AS monto FROM pos_pagos pg JOIN pos_ventas v ON v.id = pg.venta_id WHERE ${donde} GROUP BY 1 ORDER BY 2 DESC`, p),
@@ -732,7 +735,7 @@ export class PosService {
       `SELECT c.id, u.nombre AS tienda, us.nombre AS cajero, to_char(c.abierta_en AT TIME ZONE '${ZONA}', 'YYYY-MM-DD HH24:MI') AS "abiertaEn",
               to_char(c.cerrada_en AT TIME ZONE '${ZONA}', 'YYYY-MM-DD HH24:MI') AS "cerradaEn", c.fondo_inicial::float8 AS "fondoInicial",
               c.efectivo_esperado::float8 AS "efectivoEsperado", c.efectivo_contado::float8 AS "efectivoContado", c.desglose_contado AS "desgloseContado", c.medios_contados AS "mediosContados", c.medios_esperados AS "mediosEsperados", c.diferencia::float8 AS diferencia, c.notas,
-              (SELECT COALESCE(SUM(v.total), 0)::float8 FROM pos_ventas v WHERE v.caja_id = c.id AND v.estado = 'vigente' AND NOT v.es_prueba) AS ventas
+              (SELECT COALESCE(SUM(v.total), 0)::float8 FROM pos_ventas v WHERE v.caja_id = c.id AND v.estado = 'vigente') AS ventas
        FROM pos_cajas c JOIN ubicaciones u ON u.id = c.ubicacion_id JOIN usuarios us ON us.id = c.cajero_id
        WHERE ($1::text IS NULL OR to_char(c.abierta_en AT TIME ZONE '${ZONA}', 'YYYY-MM-DD') >= $1) AND ($2::text IS NULL OR to_char(c.abierta_en AT TIME ZONE '${ZONA}', 'YYYY-MM-DD') <= $2)
          AND ($3::uuid IS NULL OR c.ubicacion_id = $3::uuid)

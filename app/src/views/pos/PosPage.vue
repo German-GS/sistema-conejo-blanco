@@ -13,7 +13,7 @@ import { useAuthStore } from '../../stores/auth.js';
 import { api, ApiError } from '../../lib/api.js';
 import { formatearColones, formatearFechaHora } from '../../lib/format.js';
 import {
-  abrirCaja, alertasLocales, buscar, buscarExacto, cambiarTienda, esVendible, cerrarCaja, cobrar, descargarCatalogo, detenerPos, efectivoEsperado, elegirTienda, movimientosDeCaja, registrarMovimiento, registrarClienteCaja, registrarProveedorCaja, buscarTiqueteNota, crearNotaCredito,
+  cuentaVenta, abrirCaja, alertasLocales, buscar, buscarExacto, cambiarTienda, esVendible, cerrarCaja, cobrar, descargarCatalogo, detenerPos, efectivoEsperado, elegirTienda, movimientosDeCaja, registrarMovimiento, registrarClienteCaja, registrarProveedorCaja, buscarTiqueteNota, crearNotaCredito,
   BILLETES, MONEDAS, OTROS_MEDIOS, guardarDosCopiasTarjeta, guardarImprimirAuto, redondearTotal, iniciarPos, minimoDe, ajustesPorEnviar, ajustesRechazados, desdeUltimoRespaldo, guardarConteo, respaldar, restaurar, reintentarAjustes, recepcionPendiente, recepcionesPorEnviar, recepcionesRechazadas, reintentarRecepciones, numeroTexto, pendientes, pos, rechazadas, reintentarRechazadas, resumenTurno, sincronizar, stockDe, sugerenciasPedido, ordenesPendientes,
 } from '../../lib/pos.js';
 import { listaEsperada, NOMBRE_LISTA, pisoRebajo, precioDeLista, PROMO_MINIMO_PARES_POR_DEFECTO } from '../../lib/precios-pos.js';
@@ -730,7 +730,7 @@ async function cargarNotasLista() {
 }
 watch(mostrarNota, (v) => { if (v) void cargarNotasLista(); });
 const quitarTildes = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-const ventasTienda = computed(() => pos.ventas.filter((v) => (v.ubicacionId ?? pos.tienda?.id) === pos.tienda?.id && !v.esPrueba).sort((a, b) => b.numero - a.numero));
+const ventasTienda = computed(() => pos.ventas.filter((v) => (v.ubicacionId ?? pos.tienda?.id) === pos.tienda?.id && cuentaVenta(v)).sort((a, b) => b.numero - a.numero));
 // Con texto en la búsqueda se miran todos los días guardados; sin texto, solo el día escogido.
 const ventasFiltradas = computed(() => {
   const palabras = quitarTildes(busquedaVentas.value).split(/\s+/).filter(Boolean);
@@ -746,7 +746,7 @@ function abrirNotaDeTiquete(v) {
   buscarNota();
 }
 const ventasDelDia = computed(() => pos.ventas
-  .filter((v) => (v.ubicacionId ?? pos.tienda?.id) === pos.tienda?.id && !v.esPrueba && diaCR(v.fecha) === diaVentas.value)
+  .filter((v) => (v.ubicacionId ?? pos.tienda?.id) === pos.tienda?.id && cuentaVenta(v) && diaCR(v.fecha) === diaVentas.value)
   .sort((a, b) => a.numero - b.numero));
 const resumenDia = computed(() => {
   const vigentes = ventasDelDia.value.filter((v) => !v.anulada);

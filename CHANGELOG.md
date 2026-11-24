@@ -7,6 +7,10 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.34.4 — 24 nov 2026 — Ventas de prueba visibles en cierres e informes mientras el modo de prueba está encendido
+- **Cierre y reportes.** Con el modo de prueba encendido, el cierre de caja, el informe de ventas, la lista de ventas y los resúmenes muestran todas las ventas de prueba. Con el modo apagado, no cambia nada.
+- Una caja nunca mezcla ventas de prueba y reales, así que el cierre cuenta todas las ventas vigentes de la caja.
+
 ## 1.34.3 — 24 nov 2026 — Impresión de notas de crédito
 - **Imprimir la nota de crédito.** Al crearla aparece el botón «Imprimir nota». Después, en Ventas → Nueva nota de crédito, cada nota de la tienda tiene su botón «Imprimir». La nota sale en una copia de 80 mm, con su código, el tiquete original, los pares devueltos, el saldo, el motivo y cómo aplicarla en una compra.
 - **Corrección:** la lista de notas de crédito de la tienda no cargaba el detalle de las líneas.

@@ -290,11 +290,14 @@ export async function abrirCaja(fondoInicial, cajero) {
   void sincronizar();
 }
 
+// Con el modo de prueba encendido, las ventas de prueba cuentan en cierres e informes (se ven todas). Apagado, no cuentan.
+export const cuentaVenta = (v) => !v.esPrueba || Boolean(pos.catalogo?.modoPrueba);
+
 // Efectivo que debería haber en la gaveta: fondo + efectivo de las ventas vigentes del turno − gastos − depósitos del turno.
 export function efectivoEsperado(caja = pos.caja) {
   if (!caja) return 0;
   const efectivo = pos.ventas
-    .filter((v) => v.cajaId === caja.id && !v.anulada && !v.esPrueba)
+    .filter((v) => v.cajaId === caja.id && !v.anulada && cuentaVenta(v))
     .reduce((a, v) => a + v.pagos.filter((p) => p.medio === 'efectivo').reduce((s, p) => s + p.monto, 0), 0);
   const { gastos, depositos } = movimientosDeCaja(caja.id);
   return redondear(caja.fondoInicial + efectivo - gastos - depositos);
@@ -391,7 +394,7 @@ export async function cerrarCaja(desglose, notas, otros = {}) {
 }
 
 export function resumenTurno(caja = pos.caja) {
-  const ventas = pos.ventas.filter((v) => caja && v.cajaId === caja.id && !v.anulada && !v.esPrueba);
+  const ventas = pos.ventas.filter((v) => caja && v.cajaId === caja.id && !v.anulada && cuentaVenta(v));
   const porMedio = {};
   for (const v of ventas) for (const p of v.pagos) porMedio[p.medio] = redondear((porMedio[p.medio] ?? 0) + p.monto);
   const mov = caja ? movimientosDeCaja(caja.id) : { gastos: 0, depositos: 0 };
