@@ -7,6 +7,11 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.35.2 — 24 nov 2026 — Lista del día impresa y ventas de todas las cajas en la lista del día
+- **Imprimir la lista del día.** En Ventas → Ventas del día, el botón «Imprimir lista del día» saca en 80 mm lo que se vendió ese día en la tienda, consolidado por código y color, con pares y monto, y los totales. Solo incluye mercadería (sin gastos ni movimientos de caja).
+- **Ventas de todas las cajas.** La lista del día incluye las ventas que se hicieron en otra caja o en otra computadora de la tienda. La computadora las baja al abrir y cada dos minutos, sin duplicarlas.
+- **Nota técnica:** el servidor tiene una lectura nueva para la caja (solo lectura, sin cambios en los datos).
+
 ## 1.35.1 — 24 nov 2026 — Tiquete con líneas divisorias visibles, pie con versión en la caja, y verificación de ventas contra el libro mayor
 - **Tiquete.** Las líneas divisorias son ahora de guiones y los renglones (concepto y monto) se alinean con espacios, para que salgan igual en la impresión y en la vista previa, sin depender de los bordes.
 - **Pie en la caja.** La vista de caja muestra «Desarrollado por German Garcia Siles · Versión · fecha del build», porque la pantalla de caja tapaba el pie general.

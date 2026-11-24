@@ -46,6 +46,14 @@ export class PosController {
     return this.pos.catalogo(usuario, ubicacionId);
   }
 
+  // Ventas de un día de la tienda (todas las cajas): la caja las baja para su lista del día.
+  @Get('tienda/ventas-dia/:ubicacionId')
+  @UseGuards(RolesGuard)
+  @RequireRole(Rol.ENCARGADO_TIENDA, Rol.ADMINISTRACION)
+  ventasTiendaDia(@Param('ubicacionId', ParseUUIDPipe) ubicacionId: string, @Query('fecha') fecha: string | undefined, @CurrentUser() usuario: UsuarioAutenticado) {
+    return this.pos.ventasTiendaDia(usuario, ubicacionId, fecha);
+  }
+
   // Notas de crédito desde la caja: buscar el tiquete por su número, devolver pares y ver las notas de la tienda.
   @Get('notas-credito/tiquete')
   @UseGuards(RolesGuard)

@@ -137,6 +137,56 @@ export class PosService {
   }
 
   // Todo lo que la terminal necesita para trabajar sin internet: productos (los que no tienen precio de tienda solo se pueden pedir, no vender), existencias y datos del tiquete.
+  // Ventas de un día de la tienda (todas las cajas), con sus líneas y pagos, en la forma que usa la caja.
+  // Sirve para que la lista del día de una computadora incluya lo vendido en otra caja o en otra computadora.
+  async ventasTiendaDia(usuario: { id: string; rol: string }, ubicacionId: string, fecha?: string) {
+    await this.exigirTiendaPropia(usuario, ubicacionId);
+    await this.tiendaOFallar(ubicacionId);
+    const modoPrueba = (await this.obtenerConfig()).modoPrueba;
+    const dia = fecha && /^\d{4}-\d{2}-\d{2}$/.test(fecha) ? fecha : fechaCR(new Date());
+    const ventas: Array<Record<string, unknown>> = await this.dataSource.query(
+      `SELECT v.id, v.numero, u.codigo AS "tiendaCodigo", v.ubicacion_id AS "ubicacionId", v.fecha, v.caja_id AS "cajaId", v.cajero_id AS "cajeroId", us.nombre AS cajero,
+              v.cliente_nombre AS "clienteNombre", v.cliente_cedula AS "clienteCedula", v.es_prueba AS "esPrueba", v.estado,
+              v.subtotal::float8 AS subtotal, v.redondeo::float8 AS redondeo, v.total::float8 AS total
+       FROM pos_ventas v JOIN ubicaciones u ON u.id = v.ubicacion_id JOIN usuarios us ON us.id = v.cajero_id
+       WHERE v.ubicacion_id = $1 AND to_char(v.fecha AT TIME ZONE '${ZONA}', 'YYYY-MM-DD') = $2 AND ($3::boolean OR NOT v.es_prueba)
+       ORDER BY v.numero`,
+      [ubicacionId, dia, modoPrueba],
+    );
+    const ids = ventas.map((v) => v.id);
+    if (!ids.length) return [];
+    const lineas: Array<Record<string, unknown>> = await this.dataSource.query(
+      `SELECT l.venta_id AS "ventaId", l.variante_id AS "varianteId", l.codigo, l.descripcion AS nombre, l.color, l.cantidad::int AS cantidad,
+              l.precio_unitario::float8 AS "precioUnitario", l.descuento::float8 AS descuento, l.subtotal::float8 AS subtotal, l.lista
+       FROM pos_venta_lineas l WHERE l.venta_id = ANY($1::uuid[]) ORDER BY l.id`,
+      [ids],
+    );
+    const pagos: Array<Record<string, unknown>> = await this.dataSource.query(
+      `SELECT p.venta_id AS "ventaId", p.medio, p.monto::float8 AS monto, p.referencia, p.recibido::float8 AS recibido
+       FROM pos_pagos p WHERE p.venta_id = ANY($1::uuid[]) ORDER BY p.id`,
+      [ids],
+    );
+    return ventas.map((v) => ({
+      id: v.id,
+      numero: v.numero,
+      tiendaCodigo: v.tiendaCodigo,
+      ubicacionId: v.ubicacionId,
+      fecha: new Date(v.fecha as string).toISOString(),
+      cajaId: v.cajaId,
+      cajeroId: v.cajeroId,
+      cajero: v.cajero,
+      clienteNombre: v.clienteNombre ?? null,
+      clienteCedula: v.clienteCedula ?? null,
+      esPrueba: Boolean(v.esPrueba),
+      anulada: v.estado !== ESTADO_POS_VENTA.VIGENTE,
+      subtotal: v.subtotal,
+      redondeo: v.redondeo,
+      total: v.total,
+      lineas: lineas.filter((l) => l.ventaId === v.id).map(({ ventaId: _ignorada, ...l }) => l),
+      pagos: pagos.filter((p) => p.ventaId === v.id).map(({ ventaId: _ignorada, ...p }) => p),
+    }));
+  }
+
   async catalogo(usuario: { id: string; rol: string }, ubicacionId: string) {
     await this.exigirTiendaPropia(usuario, ubicacionId);
     const tienda = await this.tiendaOFallar(ubicacionId);

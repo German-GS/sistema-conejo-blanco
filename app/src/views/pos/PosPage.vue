@@ -20,6 +20,7 @@ import { listaEsperada, NOMBRE_LISTA, pisoRebajo, precioDeLista, PROMO_MINIMO_PA
 import TiquetePos from './TiquetePos.vue';
 import NotaCreditoPos from './NotaCreditoPos.vue';
 import CierrePos from './CierrePos.vue';
+import ListaDiaPos from './ListaDiaPos.vue';
 import PedidoReposicion from './PedidoReposicion.vue';
 
 const auth = useAuthStore();
@@ -522,11 +523,13 @@ const esReimpresion = ref(false);
 const dosCopias = computed(() => false);
 const notaImpresion = ref(null);
 const cierreImpresion = ref(null);
+const listaDiaImpresion = ref(null);
 async function imprimir(venta, copia = false) {
   if (copia) void registrarActividad('tiquete_reimpreso', `Reimprimió el tiquete ${numeroTexto(venta)} por ${formatearColones(venta.total)}`);
   ventaImpresion.value = venta;
   notaImpresion.value = null;
   cierreImpresion.value = null;
+  listaDiaImpresion.value = null;
   esReimpresion.value = copia;
   await lanzarImpresion();
 }
@@ -535,8 +538,24 @@ async function imprimirNota(nota, reimpresion = false) {
   notaImpresion.value = nota;
   ventaImpresion.value = null;
   cierreImpresion.value = null;
+  listaDiaImpresion.value = null;
   esReimpresion.value = reimpresion;
   void registrarActividad('nota_credito_impresa', `Imprimió la nota de crédito ${nota.codigo}`);
+  await lanzarImpresion();
+}
+// Imprime la lista consolidada del día (solo mercadería): código, color, pares y monto.
+async function imprimirListaDia() {
+  listaDiaImpresion.value = {
+    tienda: pos.tienda?.nombre ?? '',
+    dia: diaVentas.value,
+    productos: productosDelDia.value.map((p) => ({ codigo: p.codigo, color: p.color, pares: p.pares, monto: p.monto })),
+    impresoEn: new Date().toLocaleString('es-CR', { timeZone: 'America/Costa_Rica', hour12: false }),
+  };
+  ventaImpresion.value = null;
+  notaImpresion.value = null;
+  cierreImpresion.value = null;
+  esReimpresion.value = false;
+  void registrarActividad('lista_dia_impresa', `Imprimió la lista de ventas del día ${diaVentas.value}`);
   await lanzarImpresion();
 }
 // Imprime el cierre de caja: efectivo con desglose, tarjeta, SINPE y transferencia, y la diferencia total.
@@ -544,6 +563,7 @@ async function imprimirCierre(caja) {
   cierreImpresion.value = caja;
   ventaImpresion.value = null;
   notaImpresion.value = null;
+  listaDiaImpresion.value = null;
   esReimpresion.value = false;
   void registrarActividad('cierre_impreso', `Imprimió el cierre de la caja de ${caja.cajero ?? 'la caja'}`);
   await lanzarImpresion();
@@ -1409,7 +1429,10 @@ watch(
             <div class="rounded-xl bg-slate-100 p-2"><p class="text-xs font-semibold text-slate-500">Vendido</p><p class="text-lg font-extrabold">{{ formatearColones(resumenDia.monto) }}</p></div>
             <div class="rounded-xl bg-slate-100 p-2"><p class="text-xs font-semibold text-slate-500">Anulados</p><p class="text-lg font-extrabold">{{ resumenDia.anulados }}</p></div>
           </div>
-          <p class="mt-4 text-base font-extrabold text-slate-900">Lo que se vendió</p>
+          <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
+            <p class="text-base font-extrabold text-slate-900">Lo que se vendió</p>
+            <button type="button" class="flex items-center gap-2 rounded-xl border-2 border-slate-300 px-3 py-2 text-sm font-bold hover:bg-slate-100" :disabled="!productosDelDia.length" @click="imprimirListaDia"><Printer class="size-4" /> Imprimir lista del día</button>
+          </div>
           <div class="mt-1 overflow-x-auto rounded-xl border border-slate-200">
             <table class="w-full text-base">
               <thead><tr class="border-b border-slate-200 bg-slate-50 text-left text-sm text-slate-600"><th class="px-2 py-1.5">Código</th><th class="px-2 py-1.5">Color</th><th class="px-2 py-1.5 text-right">Pares</th><th class="px-2 py-1.5 text-right">Monto</th></tr></thead>
@@ -1543,6 +1566,7 @@ watch(
         </template>
         <NotaCreditoPos v-else-if="notaImpresion" :nota="notaImpresion" :reimpresion="esReimpresion" />
         <CierrePos v-else-if="cierreImpresion" :cierre="cierreImpresion" />
+        <ListaDiaPos v-else-if="listaDiaImpresion" :lista="listaDiaImpresion" />
       </div>
     </Teleport>
   </div>

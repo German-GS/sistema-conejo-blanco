@@ -173,10 +173,12 @@ export async function iniciarPos() {
   temporizadores = [
     setInterval(() => void sincronizar(), CADA_SYNC_MS),
     setInterval(() => void descargarCatalogo(), CADA_CATALOGO_MS),
+    setInterval(() => void bajarVentasDelDia(), 2 * 60_000),
   ];
   if (pos.tienda) {
     void descargarCatalogo();
     void sincronizar();
+    void bajarVentasDelDia();
   }
 }
 
@@ -264,6 +266,31 @@ export async function descargarCatalogo() {
   } catch (err) {
     if (err instanceof ApiError && err.status === 0) pos.enLinea = false;
     else pos.avisoSync = err instanceof ApiError ? err.message : 'No se pudo actualizar el catálogo.';
+  }
+}
+
+// Trae las ventas de hoy de la tienda que se hicieron en otra caja o en otra computadora, para que la lista del día las incluya.
+// Solo agrega las que no están aquí; si el servidor ya la anuló y aquí no, la marca como anulada. Nunca borra nada local.
+export async function bajarVentasDelDia() {
+  if (!pos.tienda || !navigator.onLine || !pos.enLinea || !getToken()) return;
+  try {
+    const hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Costa_Rica' });
+    const delServidor = await api.get(`/pos/tienda/ventas-dia/${pos.tienda.id}?fecha=${hoy}`);
+    const porId = new Map(pos.ventas.map((v) => [v.id, v]));
+    for (const sv of delServidor) {
+      const local = porId.get(sv.id);
+      if (!local) {
+        const nueva = { ...sv, enviada: true };
+        pos.ventas.push(nueva);
+        await dbPut('ventas', JSON.parse(JSON.stringify(nueva)));
+      } else if (sv.anulada && !local.anulada) {
+        local.anulada = true;
+        await dbPut('ventas', JSON.parse(JSON.stringify(local)));
+      }
+    }
+    pos.ventas.sort((a, b) => a.numero - b.numero);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 0) pos.enLinea = false;
   }
 }
 
