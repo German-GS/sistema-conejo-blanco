@@ -35,13 +35,15 @@ export class FacturasController {
   // Ver FacturacionService.listarFacturas.
   @Get()
   listar(
+    @Query('consecutivo') consecutivo?: string,
     @Query('estado') estado?: CategoriaFactura,
     @Query('clienteId') clienteId?: string,
     @Query('provincia') provincia?: Provincia,
     @Query('vencimiento') vencimiento?: Vencimiento,
     @Query('emision') emision?: string,
   ) {
-    return this.facturacionService.listarFacturas({ estado, clienteId, provincia, vencimiento, emision });
+    const cons = consecutivo?.replace(/[^0-9A-Za-z-]/g, '').slice(0, 40) || undefined;
+    return this.facturacionService.listarFacturas({ consecutivo: cons, estado, clienteId, provincia, vencimiento, emision });
   }
 
   // Estado de emisión ante Hacienda: cuántas facturas hay en cada estado y

@@ -362,6 +362,13 @@ export class PosAjusteDto {
   @IsUUID()
   id: string;
 
+  // Número de la orden o factura que respalda la entrada. Se exige en el servicio, conteo por conteo, para que un conteo
+  // sin respaldo no bloquee el envío de todo lo demás de la terminal.
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  documento?: string;
+
   @IsString()
   @MinLength(3)
   @MaxLength(300)

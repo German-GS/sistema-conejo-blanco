@@ -7,6 +7,11 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.33.2 — 24 nov 2026 — Entradas de mercadería con número de orden o factura y notas de crédito por número de factura
+- **Entradas desde la tienda con respaldo.** Cada entrada de inventario que hace la tienda pide el número de la orden o factura que la respalda. Sin ese número no se guarda, y queda en el registro que ve administración. La tienda sigue sin poder bajar existencias.
+- **Notas de crédito por número de factura.** En Notas de crédito, la nueva sección «Nueva nota de crédito» busca la factura por su número (o sus últimos dígitos), muestra cliente, fecha y total, y crea la nota con su motivo. Usa la misma anulación de siempre: devuelve la mercadería al inventario y revierte el asiento de la venta.
+- **Factura electrónica:** mientras Hacienda no esté conectada, la nota de crédito se guarda solo en el sistema y no se envía a Hacienda.
+
 ## 1.33.1 — 23 nov 2026 — Proveedores por tienda, desde la caja
 - **Proveedores desde la caja.** En la caja, el botón «Proveedores» muestra los proveedores de la tienda y permite registrar uno nuevo (nombre, cédula, teléfono y condiciones de pago). Al registrar un gasto, el proveedor se escoge de esa lista.
 - **Solo de esa tienda.** Cada proveedor registrado desde la caja pertenece a esa tienda: solo lo ve ella. Administración puede crear proveedores generales (para toda la empresa) o de una tienda, y filtrarlos por alcance. La cédula no se repite.

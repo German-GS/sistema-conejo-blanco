@@ -32,6 +32,7 @@ export class AjustesTiendaService {
 
   async guardar(tienda: Ubicacion, usuarioId: string, a: PosAjusteDto): Promise<ResultadoAjusteSync> {
     try {
+      if (!a.documento || a.documento.trim().length < 3) throw new Error('Falta el número de la orden o factura que respalda la entrada.');
       const detalle = await this.dataSource.transaction(async (manager) => {
         // Si ya se recibió (reintento por una respuesta perdida) no se suma otra vez.
         if (await manager.exists(MovimientoInventario, { where: { referenciaTipo: REFERENCIA, referenciaId: a.id } })) return null;
@@ -60,7 +61,7 @@ export class AjustesTiendaService {
         usuarioId,
         usuarioEmail: usuario?.email ?? '',
         objetivo: tienda.nombre,
-        detalle: `${a.nota.trim()} — ${detalle}`.slice(0, 500),
+        detalle: `Orden o factura ${a.documento.trim()} — ${a.nota.trim()}: ${detalle}`.slice(0, 500),
       });
       return { id: a.id, estado: 'ok' };
     } catch (err) {

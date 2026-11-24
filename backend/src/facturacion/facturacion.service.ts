@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { ILike, DataSource, Repository } from 'typeorm';
 import ExcelJS from 'exceljs';
 import { Factura } from './factura.entity.js';
 import { NotaCredito } from './nota-credito.entity.js';
@@ -539,6 +539,8 @@ export class FacturacionService {
   // categoría (pensado sobre todo para "pendiente", donde además importa
   // el orden por días para vencer).
   async listarFacturas(filtros: {
+    // Número (o parte del número) de la factura, para buscarla al crear una nota de crédito.
+    consecutivo?: string;
     estado?: CategoriaFactura;
     // Estado de emisión ante Hacienda (pendiente_envio, enviada, aceptada, rechazada).
     emision?: string;
@@ -549,6 +551,7 @@ export class FacturacionService {
     const facturas = await this.facturaRepo.find({
       where: {
         ...(filtros.clienteId ? { clienteId: filtros.clienteId } : {}),
+        ...(filtros.consecutivo ? { consecutivo: ILike(`%${filtros.consecutivo}%`) } : {}),
         ...(filtros.emision && ESTADOS_EMISION.includes(filtros.emision) ? { estado: filtros.emision as Factura['estado'] } : {}),
         ...(filtros.provincia ? { cliente: { provincia: filtros.provincia } } : {}),
       },

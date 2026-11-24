@@ -140,16 +140,18 @@ function exportarInventario() {
 const contando = ref(false);
 const conteo = ref({});
 const notaConteo = ref('');
+const documentoConteo = ref('');
 const errorConteo = ref('');
 const guardandoConteo = ref(false);
 const diferenciaConteo = (v) => Math.round(Number(conteo.value[v.varianteId])) - stockDe(v.varianteId);
 const lineasConteo = computed(() => Object.entries(conteo.value).filter(([, c]) => c !== '' && c !== undefined && c !== null && Number.isFinite(Number(c))).map(([varianteId]) => ({ varianteId, cantidad: diferenciaConteo({ varianteId }) })));
 const hayBajada = computed(() => lineasConteo.value.some((l) => l.cantidad < 0));
 const paresConteo = computed(() => lineasConteo.value.filter((l) => l.cantidad > 0).reduce((a, l) => a + l.cantidad, 0));
-const conteoValido = computed(() => paresConteo.value > 0 && !hayBajada.value && notaConteo.value.trim().length >= 3);
+const conteoValido = computed(() => paresConteo.value > 0 && !hayBajada.value && notaConteo.value.trim().length >= 3 && documentoConteo.value.trim().length >= 3);
 function empezarConteo() {
   conteo.value = {};
   notaConteo.value = '';
+  documentoConteo.value = '';
   errorConteo.value = '';
   invTodo.value = true;
   contando.value = true;
@@ -158,7 +160,7 @@ async function guardarElConteo() {
   errorConteo.value = '';
   guardandoConteo.value = true;
   try {
-    await guardarConteo(lineasConteo.value.filter((l) => l.cantidad > 0), notaConteo.value);
+    await guardarConteo(lineasConteo.value.filter((l) => l.cantidad > 0), notaConteo.value, documentoConteo.value);
     avisar(`Conteo guardado: se sumaron ${paresConteo.value} pares al inventario.`);
     contando.value = false;
     conteo.value = {};
@@ -1265,7 +1267,8 @@ watch(
             <button type="button" class="mt-2 w-full rounded-2xl border-2 border-slate-300 py-3 text-lg font-bold hover:bg-slate-100" @click="descargarCatalogo">Actualizar existencias</button>
           </template>
           <template v-else>
-            <input v-model="notaConteo" type="text" maxlength="300" placeholder="Motivo del conteo (obligatorio)" class="input mt-4" />
+            <input v-model="documentoConteo" type="text" maxlength="60" placeholder="Número de orden o factura que respalda la entrada (obligatorio)" class="input mt-4" />
+            <input v-model="notaConteo" type="text" maxlength="300" placeholder="Motivo del conteo (obligatorio)" class="input mt-2" />
             <p v-if="errorConteo" class="mt-2 rounded-xl bg-red-100 px-4 py-3 text-base font-bold text-red-700">{{ errorConteo }}</p>
             <button type="button" class="mt-3 w-full rounded-2xl bg-green-600 py-4 text-xl font-extrabold text-white hover:bg-green-700 disabled:bg-slate-300" :disabled="guardandoConteo || !conteoValido" @click="guardarElConteo">{{ guardandoConteo ? 'Guardando…' : `GUARDAR CONTEO (+${paresConteo} pares)` }}</button>
             <button type="button" class="mt-2 w-full rounded-2xl border-2 border-slate-300 py-3 text-lg font-bold hover:bg-slate-100" @click="contando = false">Cancelar el conteo</button>

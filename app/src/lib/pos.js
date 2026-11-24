@@ -502,12 +502,13 @@ export async function recibirOrdenTienda(ordenId, lineas, nota) {
 export const ajustesPorEnviar = computed(() => pos.ajustes.filter((a) => !a.rechazada));
 export const ajustesRechazados = computed(() => pos.ajustes.filter((a) => a.rechazada));
 
-export async function guardarConteo(lineas, nota) {
+export async function guardarConteo(lineas, nota, documento) {
   if (!pos.tienda) throw new Error('Esta terminal no tiene tienda asignada.');
   const utiles = lineas.filter((l) => Number(l.cantidad) > 0);
   if (!utiles.length) throw new Error('No hay nada que sumar: escriba más pares de los que dice el sistema.');
   if (String(nota ?? '').trim().length < 3) throw new Error('Anote el motivo del conteo (por ejemplo: «conteo del estante»).');
-  const a = { id: crypto.randomUUID(), ubicacionId: pos.tienda.id, fecha: new Date().toISOString(), lineas: utiles.map((l) => ({ varianteId: l.varianteId, cantidad: Math.round(Number(l.cantidad)) })), nota: String(nota).trim(), rechazada: false, error: '' };
+  if (String(documento ?? '').trim().length < 3) throw new Error('Escriba el número de la orden o factura que respalda la entrada.');
+  const a = { id: crypto.randomUUID(), ubicacionId: pos.tienda.id, fecha: new Date().toISOString(), lineas: utiles.map((l) => ({ varianteId: l.varianteId, cantidad: Math.round(Number(l.cantidad)) })), documento: String(documento).trim(), nota: String(nota).trim(), rechazada: false, error: '' };
   pos.ajustes = [...pos.ajustes, a];
   void registrarActividad('conteo_inventario', `Conteo de inventario: +${a.lineas.reduce((s, l) => s + l.cantidad, 0)} pares en ${a.lineas.length} producto(s) — ${a.nota}`);
   await dbPut('kv', JSON.parse(JSON.stringify(pos.ajustes)), 'ajustes');
@@ -584,7 +585,7 @@ export async function sincronizar() {
         cajas: cajas.filter((c) => tiendaDe(c) === ubicacionId).map(cajaParaServidor),
         ordenes: ordenes.filter((o) => tiendaDe(o) === ubicacionId).map(ordenParaServidor),
         recepciones: recepciones.filter((x) => tiendaDe(x) === ubicacionId).map((x) => ({ ordenId: x.ordenId, lineas: x.lineas, nota: x.nota })),
-        ajustes: ajustes.filter((x) => tiendaDe(x) === ubicacionId).map((x) => ({ id: x.id, nota: x.nota, lineas: x.lineas })),
+        ajustes: ajustes.filter((x) => tiendaDe(x) === ubicacionId).map((x) => ({ id: x.id, documento: x.documento, nota: x.nota, lineas: x.lineas })),
         actividad: actividad.filter((x) => tiendaDe(x) === ubicacionId).map(({ ubicacionId: _u, ...e }) => e),
       });
       await quitarActividad(actividad.filter((x) => tiendaDe(x) === ubicacionId).map((x) => x.id));
