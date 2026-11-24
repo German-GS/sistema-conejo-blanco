@@ -145,7 +145,9 @@ export class NotasCreditoTiendaService {
   async listar(usuario: { id: string; rol: string }, ubicacionId: string) {
     await this.exigirTienda(usuario, ubicacionId);
     return this.dataSource.query(
-      `SELECT n.id, n.codigo, n.numero_tiquete AS "numeroTiquete", n.fecha, n.total::float8 AS total, n.saldo::float8 AS saldo, n.motivo
+      `SELECT n.id, n.codigo, n.numero_tiquete AS "numeroTiquete", n.fecha, n.total::float8 AS total, n.saldo::float8 AS saldo, n.motivo,
+              (SELECT json_agg(json_build_object('codigo', l.codigo, 'color', l.color, 'cantidad', l.cantidad, 'precioUnitario', l."precioUnitario"::float8, 'subtotal', l.subtotal::float8) ORDER BY l.codigo)
+                 FROM pos_nota_credito_lineas l WHERE l.nota_id = n.id) AS lineas
        FROM pos_notas_credito n WHERE n.ubicacion_id = $1 ORDER BY n.numero DESC LIMIT 200`,
       [ubicacionId],
     );

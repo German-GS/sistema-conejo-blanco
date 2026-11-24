@@ -18,6 +18,7 @@ import {
 } from '../../lib/pos.js';
 import { listaEsperada, NOMBRE_LISTA, pisoRebajo, precioDeLista, PROMO_MINIMO_PARES_POR_DEFECTO } from '../../lib/precios-pos.js';
 import TiquetePos from './TiquetePos.vue';
+import NotaCreditoPos from './NotaCreditoPos.vue';
 import PedidoReposicion from './PedidoReposicion.vue';
 
 const auth = useAuthStore();
@@ -518,10 +519,23 @@ const esReimpresion = ref(false);
 // Si la venta incluye tarjeta, el tiquete sale dos veces seguidas (cliente y voucher), salvo que se apague en el cobro.
 // Una sola copia siempre: el tiquete sale una vez. Para otra copia está el botón Reimprimir.
 const dosCopias = computed(() => false);
+const notaImpresion = ref(null);
 async function imprimir(venta, copia = false) {
   if (copia) void registrarActividad('tiquete_reimpreso', `Reimprimió el tiquete ${numeroTexto(venta)} por ${formatearColones(venta.total)}`);
   ventaImpresion.value = venta;
+  notaImpresion.value = null;
   esReimpresion.value = copia;
+  await lanzarImpresion();
+}
+// Imprime una nota de crédito (una sola copia).
+async function imprimirNota(nota, reimpresion = false) {
+  notaImpresion.value = nota;
+  ventaImpresion.value = null;
+  esReimpresion.value = reimpresion;
+  void registrarActividad('nota_credito_impresa', `Imprimió la nota de crédito ${nota.codigo}`);
+  await lanzarImpresion();
+}
+async function lanzarImpresion() {
   await nextTick();
   document.body.classList.add('imprimiendo-tiquete');
   const limpiar = () => {
@@ -617,7 +631,19 @@ async function crearNota() {
   if (motivoNota.value.trim().length < 5) return (errorNota.value = 'Escriba el motivo de la devolución.');
   creandoNota.value = true;
   try {
-    notaCreada.value = await crearNotaCredito(tiqueteNota.value, motivoNota.value.trim(), lineas);
+    const tq = tiqueteNota.value;
+    const r = await crearNotaCredito(tq, motivoNota.value.trim(), lineas);
+    notaCreada.value = {
+      ...r,
+      motivo: motivoNota.value.trim(),
+      fecha: new Date().toISOString(),
+      numeroTiquete: tq.numeroTexto,
+      lineas: lineas.map((l) => {
+        const d = tq.lineas.find((x) => x.varianteId === l.varianteId);
+        return { codigo: d.codigo, color: d.color, cantidad: l.cantidad, precioUnitario: d.precioUnitario, subtotal: Math.round(d.precioUnitario * l.cantidad * 100) / 100 };
+      }),
+    };
+    void cargarNotasLista();
     tiqueteNota.value = null;
     numeroTiqueteNota.value = '';
     motivoNota.value = '';
@@ -693,6 +719,16 @@ const ventasTurno = computed(() => [...pos.ventas].filter((v) => pos.caja && v.c
 const diaVentas = ref(diaCR(Date.now()));
 const busquedaVentas = ref('');
 const mostrarNota = ref(false);
+const notasLista = ref([]);
+async function cargarNotasLista() {
+  if (!pos.tienda || !navigator.onLine || !pos.enLinea) return;
+  try {
+    notasLista.value = await api.get(`/pos/notas-credito?ubicacionId=${pos.tienda.id}`);
+  } catch {
+    /* sin lista: quedan las notas que ya tiene la terminal */
+  }
+}
+watch(mostrarNota, (v) => { if (v) void cargarNotasLista(); });
 const quitarTildes = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const ventasTienda = computed(() => pos.ventas.filter((v) => (v.ubicacionId ?? pos.tienda?.id) === pos.tienda?.id && !v.esPrueba).sort((a, b) => b.numero - a.numero));
 // Con texto en la búsqueda se miran todos los días guardados; sin texto, solo el día escogido.
@@ -1377,15 +1413,18 @@ watch(
                   <input v-model="motivoNota" type="text" maxlength="200" placeholder="Motivo de la devolución (obligatorio)" class="input !min-h-10 text-sm" />
                   <button type="button" class="min-h-10 rounded-lg bg-slate-800 px-3 font-bold text-white hover:bg-slate-900 disabled:bg-slate-300" :disabled="creandoNota || !pos.enLinea || paresDevueltos === 0" @click="crearNota">{{ creandoNota ? 'Creando…' : 'Crear nota de crédito' }}</button>
                 </template>
-                <p v-if="notaCreada" class="rounded-lg bg-green-100 px-3 py-2 font-semibold text-green-800">Nota {{ notaCreada.codigo }} por {{ formatearColones(notaCreada.total) }}. Entréguela al cliente: la aplica en su próxima compra.</p>
+                <div v-if="notaCreada" class="flex flex-wrap items-center gap-2 rounded-lg bg-green-100 px-3 py-2 font-semibold text-green-800"><span>Nota {{ notaCreada.codigo }} por {{ formatearColones(notaCreada.total) }}. Entréguela al cliente: la aplica en su próxima compra.</span><button type="button" class="rounded-lg bg-green-700 px-3 py-1 text-sm font-bold text-white hover:bg-green-800" @click="imprimirNota(notaCreada)">Imprimir nota</button></div>
                 <p v-if="errorNota" class="rounded-lg bg-red-100 px-3 py-2 font-semibold text-red-700">{{ errorNota }}</p>
                 <p v-if="!pos.enLinea" class="text-xs text-amber-700">Sin internet no se crean notas de crédito.</p>
-                <div v-if="(pos.catalogo?.notasCredito ?? []).length" class="rounded-lg border border-slate-200 p-2">
-                  <p class="font-bold text-slate-700">Notas con saldo en esta tienda</p>
-                  <ul class="mt-1 divide-y divide-slate-100">
-                    <li v-for="n in pos.catalogo.notasCredito" :key="n.codigo" class="flex justify-between py-1"><span class="font-mono">{{ n.codigo }}</span><span class="tabular-nums">{{ formatearColones(n.saldo) }}</span></li>
-                  </ul>
-                </div>
+                <div v-if="notasLista.length || (pos.catalogo?.notasCredito ?? []).length" class="rounded-lg border border-slate-200 p-2">
+                <p class="font-bold text-slate-700">Notas de crédito de la tienda</p>
+                <ul class="mt-1 divide-y divide-slate-100">
+                  <li v-for="n in (notasLista.length ? notasLista : pos.catalogo.notasCredito)" :key="n.codigo" class="flex items-center justify-between gap-2 py-1">
+                    <span class="font-mono">{{ n.codigo }}<span v-if="n.numeroTiquete" class="ml-1 text-xs text-slate-500">de {{ n.numeroTiquete }}</span></span>
+                    <span class="flex items-center gap-2 tabular-nums">Saldo {{ formatearColones(n.saldo) }}<button v-if="n.lineas" type="button" class="rounded-lg border-2 border-slate-300 px-2 py-0.5 text-xs font-semibold hover:bg-slate-100" @click="imprimirNota(n, true)">Imprimir</button></span>
+                  </li>
+                </ul>
+              </div>
               </div>
           <input v-model="busquedaVentas" type="search" placeholder="Busque por número (T01-000123), código, color o cliente" class="input mt-2 !min-h-11 text-base" />
           <p class="mt-1 text-sm text-slate-500">{{ busquedaVentas.trim() ? `Resultados en todos los días guardados: ${ventasFiltradas.length}` : `Del día escogido: ${ventasFiltradas.length}` }}</p>
@@ -1461,6 +1500,7 @@ watch(
           <div v-if="dosCopias" class="salto-tiquete"></div>
           <TiquetePos v-if="dosCopias" :venta="ventaImpresion" :reimpresion="esReimpresion" etiqueta="COPIA DEL COMERCIO · adjuntar al voucher del datáfono" />
         </template>
+        <NotaCreditoPos v-else-if="notaImpresion" :nota="notaImpresion" :reimpresion="esReimpresion" />
       </div>
     </Teleport>
   </div>

@@ -7,6 +7,10 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.34.3 — 24 nov 2026 — Impresión de notas de crédito
+- **Imprimir la nota de crédito.** Al crearla aparece el botón «Imprimir nota». Después, en Ventas → Nueva nota de crédito, cada nota de la tienda tiene su botón «Imprimir». La nota sale en una copia de 80 mm, con su código, el tiquete original, los pares devueltos, el saldo, el motivo y cómo aplicarla en una compra.
+- **Corrección:** la lista de notas de crédito de la tienda no cargaba el detalle de las líneas.
+
 ## 1.34.2 — 24 nov 2026 — Tiquete con una sola copia y reimpresión
 - **Una sola copia del tiquete.** Aunque el cliente pague con tarjeta, el tiquete sale una vez. Se quitó la opción de imprimir dos copias.
 - **Líneas divisorias** entre las secciones del tiquete (encabezado, datos, productos, totales, formas de pago y pie), para leerlo mejor.
