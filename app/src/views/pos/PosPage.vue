@@ -580,6 +580,9 @@ const cierreVivo = computed(() => totalesDeCierre({
   mediosContados: Object.fromEntries(OTROS_MEDIOS.map((m) => [m, Number(otrosMedios[m]) || 0])),
 }));
 const textoDiferencia = (d) => (d === 0 ? 'La caja cuadra exacto' : d < 0 ? `Faltan ${formatearColones(-d)}` : `Sobran ${formatearColones(d)}`);
+// Pie de la vista de caja (tapa el pie general del sistema): versión y fecha del build.
+const versionApp = __APP_VERSION__;
+const compiladoApp = __APP_COMPILADO__.split('-').reverse().join('/');
 const notasCaja = ref('');
 const errorCaja = ref('');
 async function hacerAbrirCaja() {
@@ -1525,6 +1528,10 @@ watch(
     </div>
 
     <PedidoReposicion v-if="pidiendo" @cerrar="pidiendo = false" />
+
+    <footer class="shrink-0 border-t border-slate-200 bg-white/80 px-4 py-2 text-center text-xs text-slate-500 print:hidden">
+      Desarrollado por <span class="font-semibold text-slate-700">German Garcia Siles</span> · Versión {{ versionApp }} · {{ compiladoApp }}
+    </footer>
 
     <!-- Tiquete para imprimir: vive fuera de la pantalla y solo se ve al imprimir -->
     <Teleport to="body">

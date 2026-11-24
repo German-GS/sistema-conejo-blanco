@@ -7,6 +7,11 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.35.1 — 24 nov 2026 — Tiquete con líneas divisorias visibles, pie con versión en la caja, y verificación de ventas contra el libro mayor
+- **Tiquete.** Las líneas divisorias son ahora de guiones y los renglones (concepto y monto) se alinean con espacios, para que salgan igual en la impresión y en la vista previa, sin depender de los bordes.
+- **Pie en la caja.** La vista de caja muestra «Desarrollado por German Garcia Siles · Versión · fecha del build», porque la pantalla de caja tapaba el pie general.
+- **Verificación de integridad.** Se agregaron dos reglas: cada venta real está en el libro mayor por su monto (las anuladas en cero), y no hay ventas de prueba ni asientos de ventas de prueba en el libro.
+
 ## 1.35.0 — 24 nov 2026 — Cierre de caja con tarjeta, SINPE y transferencia, e impresión del cierre
 - **Total del cierre con todos los medios.** El total contado suma billetes y monedas más lo que suma tarjeta, SINPE y transferencia (lo que dice el voucher y los SINPE). El total esperado suma el efectivo que debía haber más lo que el sistema registró en cada medio. La diferencia se calcula sobre ese total, así que ya no sale faltante por los medios electrónicos.
 - **Diferencia por medio.** Después de cerrar, la caja muestra la diferencia de efectivo y la de tarjeta, SINPE y transferencia por separado.

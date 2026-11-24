@@ -251,6 +251,35 @@ const VERIFICACIONES: Verificacion[] = [
           where c.codigo in ('2100', '2110', '2120', '2130', '2140')
           group by c.codigo, c.nombre having sum(l.haber::numeric - l.debe::numeric) < 0`,
   },
+  {
+    // Ventas del punto de venta: cada venta real (no de prueba) suma en el libro (cuenta 4100) lo que cobró si está vigente,
+    // y 0 si se anuló (su asiento y el de reversa se compensan). Las ventas de prueba nunca llegan al libro.
+    codigo: 'pos-ventas-en-libro',
+    titulo: 'Ventas del punto de venta: cada venta real está en el libro mayor por su monto (anuladas = 0), y no hay ventas de prueba en el libro',
+    sql: `with asientos_venta as (
+            select a.id, a.origen_id as venta_id from asientos_contables a where a.origen_tipo = 'pos_venta'
+            union all
+            select r.id, o.origen_id as venta_id from asientos_contables r
+              join asientos_contables o on o.id = r.origen_id
+              where r.origen_tipo = 'reversa' and o.origen_tipo = 'pos_venta'),
+          neto as (
+            select av.venta_id, sum(l.haber::numeric - l.debe::numeric) as n
+            from asientos_venta av
+              join lineas_asiento l on l.asiento_id = av.id
+              join cuentas_contables c on c.id = l.cuenta_id and c.codigo = '4100'
+            group by av.venta_id)
+          select v.id, v.numero, v.estado, v.es_prueba, v.total::numeric as venta, coalesce(n.n, 0) as libro
+          from pos_ventas v left join neto n on n.venta_id = v.id
+          where (v.es_prueba = false and coalesce(n.n, 0) <> (case when v.estado = 'vigente' then v.total::numeric else 0 end))
+             or (v.es_prueba = true and coalesce(n.n, 0) <> 0)`,
+  },
+  {
+    codigo: 'pos-asientos-solo-ventas-reales',
+    titulo: 'Asientos de ventas del punto de venta: cada uno corresponde a una venta real (no de prueba)',
+    sql: `select a.id, a.descripcion, a.origen_id from asientos_contables a
+          where a.origen_tipo = 'pos_venta'
+            and not exists (select 1 from pos_ventas v where v.id = a.origen_id and v.es_prueba = false)`,
+  },
 ];
 
 @Injectable()
