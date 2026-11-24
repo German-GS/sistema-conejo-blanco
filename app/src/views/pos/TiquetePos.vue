@@ -34,6 +34,7 @@ const detalle = (l) => [l.codigo, l.nombre, l.color && l.color !== 'Único' ? l.
     <p v-if="enc.cedulaJuridica" class="centro">Ced Jur: {{ enc.cedulaJuridica }}</p>
     <p v-if="enc.direccion" class="centro">{{ enc.direccion }}</p>
     <p v-if="enc.telefono || enc.correo" class="centro">{{ enc.telefono ? `Tel: ${enc.telefono}` : '' }}{{ enc.telefono && enc.correo ? ' · ' : '' }}{{ enc.correo }}</p>
+    <div class="sep"></div>
     <p class="centro">Tiquete de contado</p>
     <p v-if="reimpresion" class="centro">Reimpresión de tiquete</p>
     <p>Tiquete: {{ numeroTexto(venta) }}</p>
@@ -41,24 +42,26 @@ const detalle = (l) => [l.codigo, l.nombre, l.color && l.color !== 'Único' ? l.
     <p>Caja  : Caja 1</p>
     <p>Cliente: {{ venta.clienteNombre || CLIENTE_GENERAL }}</p>
     <p v-if="venta.clienteCedula">Cédula: {{ venta.clienteCedula }}</p>
+    <div class="sep"></div>
     <p class="fila"><span>Producto</span><span>Cant.&nbsp;&nbsp;&nbsp;&nbsp;Total</span></p>
-    <hr />
+    <div class="sep"></div>
     <div v-for="(l, i) in venta.lineas" :key="i" class="linea">
       <p>{{ detalle(l) }}</p>
       <p class="fila"><span>{{ l.cantidad }}<template v-if="l.lista === 'promo' || l.lista === 'mayorista'"> · {{ ETIQUETA_LISTA[l.lista] }}</template></span><span>{{ monto(l.subtotal) }}</span></p>
     </div>
-    <hr />
+    <div class="sep"></div>
     <p class="fila"><span>Sub Total:</span><span>{{ monto(subtotal) }}</span></p>
     <p class="fila"><span>Descuento:</span><span>{{ monto(descuento) }}</span></p>
     <p v-if="redondeo !== 0" class="fila"><span>Redondeo:</span><span>{{ monto(redondeo) }}</span></p>
     <p class="fila total"><span>Total:</span><span>{{ monto(venta.total) }}</span></p>
-    <hr />
+    <div class="sep"></div>
     <template v-if="varios">
       <p v-for="(p, i) in venta.pagos" :key="i" class="fila"><span>{{ ETIQUETA[p.medio] ?? p.medio }}{{ p.referencia ? ` (${p.referencia})` : '' }}:</span><span>{{ monto(p.recibido ?? p.monto) }}</span></p>
     </template>
+    <div class="sep"></div>
     <p class="fila"><span>Paga con:</span><span>{{ monto(pagaCon) }}</span></p>
     <p class="fila"><span>Vuelto:</span><span>{{ monto(vuelto) }}</span></p>
-    <p class="doble"></p>
+    <div class="sep"></div>
     <p>Cajero: {{ venta.cajero }}</p>
     <p v-if="enc.pie" class="centro">{{ enc.pie }}</p>
     <p class="centro chico">{{ enc.leyenda || 'Documento emitido bajo el régimen simplificado. No es factura electrónica.' }}</p>
@@ -68,6 +71,7 @@ const detalle = (l) => [l.codigo, l.nombre, l.color && l.color !== 'Único' ? l.
 <style scoped>
 .tiquete { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; font-size: 12px; line-height: 1.35; color: #000; }
 .tiquete p { margin: 0; overflow-wrap: anywhere; }
+.tiquete .sep { border-top: 1px dashed #000; margin: 5px 0; }
 .tiquete hr { border: 0; border-top: 1px dashed #000; margin: 4px 0; }
 .centro { text-align: center; }
 .negrita { font-weight: 700; }

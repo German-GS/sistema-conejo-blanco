@@ -516,7 +516,8 @@ const ultimaVenta = ref(null);
 const ventaImpresion = ref(null);
 const esReimpresion = ref(false);
 // Si la venta incluye tarjeta, el tiquete sale dos veces seguidas (cliente y voucher), salvo que se apague en el cobro.
-const dosCopias = computed(() => pos.dosCopiasTarjeta && Boolean(ventaImpresion.value?.pagos?.some((p) => p.medio === 'tarjeta')));
+// Una sola copia siempre: el tiquete sale una vez. Para otra copia está el botón Reimprimir.
+const dosCopias = computed(() => false);
 async function imprimir(venta, copia = false) {
   if (copia) void registrarActividad('tiquete_reimpreso', `Reimprimió el tiquete ${numeroTexto(venta)} por ${formatearColones(venta.total)}`);
   ventaImpresion.value = venta;
@@ -930,7 +931,7 @@ watch(
             <p class="text-sm text-green-800">{{ ultimaVenta.enviada ? 'Ya está guardada en el sistema.' : pos.enLinea ? 'Enviándola al sistema…' : 'Quedó guardada en esta computadora; se enviará cuando haya internet.' }}</p>
             <div class="mt-4 flex flex-wrap justify-center gap-3">
               <button type="button" class="rounded-2xl bg-green-600 px-8 py-4 text-xl font-extrabold text-white shadow-sm hover:bg-green-700" @click="siguienteVenta">SIGUIENTE VENTA</button>
-              <button type="button" class="flex items-center gap-2 rounded-2xl border-2 border-slate-300 bg-white px-5 py-4 text-base font-bold text-slate-800 hover:bg-slate-100" @click="imprimir(ultimaVenta, true)"><Printer class="size-5" /> Imprimir otra copia</button>
+              <button type="button" class="flex items-center gap-2 rounded-2xl border-2 border-slate-300 bg-white px-5 py-4 text-base font-bold text-slate-800 hover:bg-slate-100" @click="imprimir(ultimaVenta, true)"><Printer class="size-5" /> Reimprimir</button>
             </div>
           </div>
 
@@ -1106,7 +1107,6 @@ watch(
         </template>
 
         <label class="mt-3 flex items-center gap-2 text-base"><input type="checkbox" class="size-5" :checked="pos.imprimirAuto" @change="guardarImprimirAuto($event.target.checked)" /> Imprimir el tiquete al cobrar</label>
-        <label class="mt-1 flex items-center gap-2 text-base"><input type="checkbox" class="size-5" :checked="pos.dosCopiasTarjeta" @change="guardarDosCopiasTarjeta($event.target.checked)" /> Con tarjeta, imprimir 2 copias (cliente y voucher)</label>
         </div>
         <div class="shrink-0 rounded-b-3xl border-t border-slate-200 bg-white px-6 pb-4 pt-3">
           <p v-if="errorCobro" class="mb-2 rounded-xl bg-red-100 px-4 py-3 text-lg font-bold text-red-700">{{ errorCobro }}</p>
@@ -1392,7 +1392,7 @@ watch(
           <ul class="divide-y divide-slate-100">
             <li v-for="v in ventasFiltradas" :key="v.id" class="flex items-center justify-between gap-2 py-2.5 text-base">
               <span><span class="font-bold">{{ numeroTexto(v) }}</span> · {{ new Date(v.fecha).toLocaleTimeString('es-CR', { hour: '2-digit', minute: '2-digit', hour12: false }) }} · {{ v.lineas.reduce((a, l) => a + l.cantidad, 0) }} par(es)<span v-if="v.anulada" class="ml-2 rounded-full bg-red-100 px-2 text-sm font-semibold text-red-700">anulado</span><span v-if="!v.enviada" class="ml-2 rounded-full bg-amber-100 px-2 text-sm font-semibold text-amber-800">sin enviar</span></span>
-              <span class="flex items-center gap-3"><b :class="v.anulada ? 'text-slate-400 line-through' : ''">{{ formatearColones(v.total) }}</b><button v-if="!v.anulada && pos.tienda" type="button" class="rounded-lg border-2 border-slate-300 px-2 py-1 text-sm font-semibold hover:bg-slate-100" @click="abrirNotaDeTiquete(v)">Nota de crédito</button><button type="button" class="rounded-lg border-2 border-slate-300 p-1.5 hover:bg-slate-100" aria-label="Reimprimir" @click="imprimir(v, true)"><Printer class="size-5" /></button></span>
+              <span class="flex items-center gap-3"><b :class="v.anulada ? 'text-slate-400 line-through' : ''">{{ formatearColones(v.total) }}</b><button v-if="!v.anulada && pos.tienda" type="button" class="rounded-lg border-2 border-slate-300 px-2 py-1 text-sm font-semibold hover:bg-slate-100" @click="abrirNotaDeTiquete(v)">Nota de crédito</button><button type="button" class="flex items-center gap-1 rounded-lg border-2 border-slate-300 px-2 py-1 text-sm font-semibold hover:bg-slate-100" aria-label="Reimprimir" @click="imprimir(v, true)"><Printer class="size-4" /> Reimprimir</button></span>
             </li>
             <li v-if="!ventasFiltradas.length" class="py-3 text-base text-slate-500">{{ busquedaVentas.trim() ? 'Ningún tiquete coincide con la búsqueda.' : 'No hay tiquetes en este día.' }}</li>
           </ul>

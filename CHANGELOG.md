@@ -7,6 +7,11 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.34.2 — 24 nov 2026 — Tiquete con una sola copia y reimpresión
+- **Una sola copia del tiquete.** Aunque el cliente pague con tarjeta, el tiquete sale una vez. Se quitó la opción de imprimir dos copias.
+- **Líneas divisorias** entre las secciones del tiquete (encabezado, datos, productos, totales, formas de pago y pie), para leerlo mejor.
+- **Reimprimir** con texto, en la lista de Facturas o recibos y en la pantalla de la venta. Saca una sola copia.
+
 ## 1.34.1 — 24 nov 2026 — Notas de crédito dentro de Ventas
 - **Facturas o recibos.** En Ventas, la sección «Facturas o recibos» reúne los tiquetes con barra de búsqueda (número, código, color, cliente o cédula) y el filtro por día. Con texto busca en todos los días guardados.
 - **Nota de crédito desde cada tiquete.** Cada tiquete tiene el botón «Nota de crédito», que abre la nota con ese tiquete cargado. También hay «Nueva nota de crédito» para buscar por número.
