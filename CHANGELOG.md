@@ -7,6 +7,11 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.34.1 — 24 nov 2026 — Notas de crédito dentro de Ventas
+- **Facturas o recibos.** En Ventas, la sección «Facturas o recibos» reúne los tiquetes con barra de búsqueda (número, código, color, cliente o cédula) y el filtro por día. Con texto busca en todos los días guardados.
+- **Nota de crédito desde cada tiquete.** Cada tiquete tiene el botón «Nota de crédito», que abre la nota con ese tiquete cargado. También hay «Nueva nota de crédito» para buscar por número.
+- El botón de notas de crédito ya no está en el panel de caja.
+
 ## 1.34.0 — 24 nov 2026 — Notas de crédito desde la caja y ventas por día
 - **Notas de crédito desde la caja.** En la caja, «Notas de crédito» busca el tiquete por su número (T01-000123), permite devolver pares (hasta lo que quedó disponible) y deja una nota con su código (NC-T01-000001) y un saldo a favor del cliente. Los pares vuelven al inventario de la tienda, el ingreso de la venta se revierte y el saldo queda contabilizado (cuenta 2600, notas de crédito por aplicar). No se devuelve efectivo: la nota se aplica en otra compra.
 - **Pagar con nota de crédito.** En el cobro hay un medio nuevo, «Nota de crédito». Se escribe el código de la nota y el saldo baja. Si la nota no alcanza, la venta se guarda y queda marcada para revisión.
