@@ -303,6 +303,22 @@ export function efectivoEsperado(caja = pos.caja) {
   return redondear(caja.fondoInicial + efectivo - gastos - depositos);
 }
 
+// Totales del cierre: el efectivo se cuenta en la gaveta; tarjeta, SINPE y transferencia se suman del voucher y los SINPE.
+// La diferencia total es lo contado menos lo que debía haber, sumando todos los medios.
+// Un cierre viejo sin medios contados queda solo con el efectivo.
+export function totalesDeCierre({ efectivoEsperado: esperadoEf = 0, efectivoContado: contadoEf = 0, mediosEsperados = {}, mediosContados = null }) {
+  const sinMedios = mediosContados === null || mediosContados === undefined;
+  const medios = OTROS_MEDIOS.map((medio) => {
+    const sistema = redondear(Number(mediosEsperados?.[medio] ?? 0));
+    const contado = sinMedios ? sistema : redondear(Number(mediosContados?.[medio] ?? 0));
+    return { medio, sistema, contado, diferencia: redondear(contado - sistema) };
+  });
+  const diferenciaEfectivo = redondear(Number(contadoEf) - Number(esperadoEf));
+  const totalEsperado = redondear(Number(esperadoEf) + medios.reduce((a, m) => a + m.sistema, 0));
+  const totalContado = redondear(Number(contadoEf) + medios.reduce((a, m) => a + m.contado, 0));
+  return { medios, sinMedios, efectivoEsperado: redondear(esperadoEf), efectivoContado: redondear(contadoEf), diferenciaEfectivo, totalEsperado, totalContado, diferencia: redondear(totalContado - totalEsperado) };
+}
+
 // Gastos (que no se rechazaron) y depósitos registrados en la caja.
 export function movimientosDeCaja(cajaId) {
   const del = pos.movimientosCaja.filter((m) => m.cajaId === cajaId);

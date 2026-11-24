@@ -14,11 +14,12 @@ import { api, ApiError } from '../../lib/api.js';
 import { formatearColones, formatearFechaHora } from '../../lib/format.js';
 import {
   cuentaVenta, abrirCaja, alertasLocales, buscar, buscarExacto, cambiarTienda, esVendible, cerrarCaja, cobrar, descargarCatalogo, detenerPos, efectivoEsperado, elegirTienda, movimientosDeCaja, registrarMovimiento, registrarClienteCaja, registrarProveedorCaja, buscarTiqueteNota, crearNotaCredito,
-  BILLETES, MONEDAS, OTROS_MEDIOS, guardarDosCopiasTarjeta, guardarImprimirAuto, redondearTotal, iniciarPos, minimoDe, ajustesPorEnviar, ajustesRechazados, desdeUltimoRespaldo, guardarConteo, respaldar, restaurar, reintentarAjustes, recepcionPendiente, recepcionesPorEnviar, recepcionesRechazadas, reintentarRecepciones, numeroTexto, pendientes, pos, rechazadas, reintentarRechazadas, resumenTurno, sincronizar, stockDe, sugerenciasPedido, ordenesPendientes,
+  BILLETES, MONEDAS, OTROS_MEDIOS, totalesDeCierre, guardarDosCopiasTarjeta, guardarImprimirAuto, redondearTotal, iniciarPos, minimoDe, ajustesPorEnviar, ajustesRechazados, desdeUltimoRespaldo, guardarConteo, respaldar, restaurar, reintentarAjustes, recepcionPendiente, recepcionesPorEnviar, recepcionesRechazadas, reintentarRecepciones, numeroTexto, pendientes, pos, rechazadas, reintentarRechazadas, resumenTurno, sincronizar, stockDe, sugerenciasPedido, ordenesPendientes,
 } from '../../lib/pos.js';
 import { listaEsperada, NOMBRE_LISTA, pisoRebajo, precioDeLista, PROMO_MINIMO_PARES_POR_DEFECTO } from '../../lib/precios-pos.js';
 import TiquetePos from './TiquetePos.vue';
 import NotaCreditoPos from './NotaCreditoPos.vue';
+import CierrePos from './CierrePos.vue';
 import PedidoReposicion from './PedidoReposicion.vue';
 
 const auth = useAuthStore();
@@ -520,10 +521,12 @@ const esReimpresion = ref(false);
 // Una sola copia siempre: el tiquete sale una vez. Para otra copia está el botón Reimprimir.
 const dosCopias = computed(() => false);
 const notaImpresion = ref(null);
+const cierreImpresion = ref(null);
 async function imprimir(venta, copia = false) {
   if (copia) void registrarActividad('tiquete_reimpreso', `Reimprimió el tiquete ${numeroTexto(venta)} por ${formatearColones(venta.total)}`);
   ventaImpresion.value = venta;
   notaImpresion.value = null;
+  cierreImpresion.value = null;
   esReimpresion.value = copia;
   await lanzarImpresion();
 }
@@ -531,8 +534,18 @@ async function imprimir(venta, copia = false) {
 async function imprimirNota(nota, reimpresion = false) {
   notaImpresion.value = nota;
   ventaImpresion.value = null;
+  cierreImpresion.value = null;
   esReimpresion.value = reimpresion;
   void registrarActividad('nota_credito_impresa', `Imprimió la nota de crédito ${nota.codigo}`);
+  await lanzarImpresion();
+}
+// Imprime el cierre de caja: efectivo con desglose, tarjeta, SINPE y transferencia, y la diferencia total.
+async function imprimirCierre(caja) {
+  cierreImpresion.value = caja;
+  ventaImpresion.value = null;
+  notaImpresion.value = null;
+  esReimpresion.value = false;
+  void registrarActividad('cierre_impreso', `Imprimió el cierre de la caja de ${caja.cajero ?? 'la caja'}`);
   await lanzarImpresion();
 }
 async function lanzarImpresion() {
@@ -559,6 +572,14 @@ const denom = reactive({});
 const otrosMedios = reactive({ tarjeta: '', sinpe: '', transferencia: '' });
 const totalConteo = computed(() => Object.entries(denom).reduce((a, [v, n]) => a + Number(v) * (Math.max(0, Math.round(Number(n) || 0))), 0));
 const hayConteo = computed(() => Object.values(denom).some((n) => n !== '' && n !== undefined));
+// Cierre en vivo: efectivo más tarjeta, SINPE y transferencia, contra lo que el sistema dice que debe haber.
+const cierreVivo = computed(() => totalesDeCierre({
+  efectivoEsperado: efectivoEsperado(),
+  efectivoContado: totalConteo.value,
+  mediosEsperados: turno.value.porMedio,
+  mediosContados: Object.fromEntries(OTROS_MEDIOS.map((m) => [m, Number(otrosMedios[m]) || 0])),
+}));
+const textoDiferencia = (d) => (d === 0 ? 'La caja cuadra exacto' : d < 0 ? `Faltan ${formatearColones(-d)}` : `Sobran ${formatearColones(d)}`);
 const notasCaja = ref('');
 const errorCaja = ref('');
 async function hacerAbrirCaja() {
@@ -573,6 +594,12 @@ async function hacerAbrirCaja() {
   }
 }
 const cierreHecho = ref(null);
+const cierreTotales = computed(() => (cierreHecho.value ? totalesDeCierre({
+  efectivoEsperado: cierreHecho.value.efectivoEsperado,
+  efectivoContado: cierreHecho.value.efectivoContado,
+  mediosEsperados: cierreHecho.value.mediosEsperados,
+  mediosContados: cierreHecho.value.mediosContados ?? null,
+}) : null));
 async function hacerCerrarCaja() {
   errorCaja.value = '';
   if (!hayConteo.value) return (errorCaja.value = 'Cuente los billetes y las monedas de la gaveta e indíquelos.');
@@ -1269,10 +1296,12 @@ watch(
               <p v-if="turno.gastos" class="flex justify-between"><span>− Gastos pagados de la gaveta</span><span class="tabular-nums">{{ formatearColones(turno.gastos) }}</span></p>
               <p v-if="turno.depositos" class="flex justify-between"><span>− Depósitos al banco</span><span class="tabular-nums">{{ formatearColones(turno.depositos) }}</span></p>
               <p class="mt-1 flex justify-between border-t border-slate-200 pt-1 font-extrabold"><span>= Efectivo esperado</span><span class="tabular-nums">{{ formatearColones(efectivoEsperado()) }}</span></p>
-              <p class="mt-3 flex justify-between text-base text-slate-600"><span>Contado hasta ahora</span><span class="tabular-nums">{{ formatearColones(totalConteo) }}</span></p>
-              <p class="flex justify-between text-base font-extrabold" :class="!hayConteo ? 'text-slate-400' : totalConteo - efectivoEsperado() === 0 ? 'text-green-700' : totalConteo < efectivoEsperado() ? 'text-red-600' : 'text-amber-600'">
-                <span>{{ !hayConteo ? 'Diferencia' : totalConteo - efectivoEsperado() === 0 ? 'Cuadra exacto' : totalConteo < efectivoEsperado() ? 'Faltan' : 'Sobran' }}</span>
-                <span class="tabular-nums">{{ hayConteo ? formatearColones(Math.abs(totalConteo - efectivoEsperado())) : '—' }}</span>
+              <p v-for="m in cierreVivo.medios" :key="m.medio" class="flex justify-between"><span>+ {{ ETIQUETA[m.medio] }} (sistema)</span><span class="tabular-nums">{{ formatearColones(m.sistema) }}</span></p>
+              <p class="mt-1 flex justify-between border-t border-slate-200 pt-1 font-extrabold"><span>= Total esperado del día</span><span class="tabular-nums">{{ formatearColones(cierreVivo.totalEsperado) }}</span></p>
+              <p class="mt-3 flex justify-between text-base text-slate-600"><span>Total contado hasta ahora</span><span class="tabular-nums">{{ formatearColones(cierreVivo.totalContado) }}</span></p>
+              <p class="flex justify-between text-base font-extrabold" :class="!hayConteo ? 'text-slate-400' : cierreVivo.diferencia === 0 ? 'text-green-700' : cierreVivo.diferencia < 0 ? 'text-red-600' : 'text-amber-600'">
+                <span>{{ !hayConteo ? 'Diferencia' : cierreVivo.diferencia === 0 ? 'Cuadra exacto' : cierreVivo.diferencia < 0 ? 'Faltan' : 'Sobran' }}</span>
+                <span class="tabular-nums">{{ hayConteo ? formatearColones(Math.abs(cierreVivo.diferencia)) : '—' }}</span>
               </p>
             </div>
             <p class="mt-3 text-base font-bold">Cuente la gaveta (incluya el fondo de {{ formatearColones(pos.caja.fondoInicial) }}):</p>
@@ -1307,24 +1336,29 @@ watch(
                 </span>
               </div>
             </div>
-            <div class="mt-2 flex items-baseline justify-between rounded-xl bg-slate-900 px-4 py-3 text-white">
-              <span class="text-xl font-bold">Total contado</span>
-              <span class="text-2xl font-extrabold tabular-nums">{{ formatearColones(totalConteo) }}</span>
+            <div class="mt-2 rounded-xl bg-slate-900 px-4 py-3 text-white">
+              <p class="flex justify-between text-base"><span>Efectivo (billetes y monedas)</span><span class="tabular-nums">{{ formatearColones(totalConteo) }}</span></p>
+              <p v-for="m in cierreVivo.medios" :key="m.medio" class="flex justify-between text-base"><span>{{ ETIQUETA[m.medio] }}</span><span class="tabular-nums">{{ formatearColones(m.contado) }}</span></p>
+              <p class="mt-1 flex items-baseline justify-between border-t border-slate-600 pt-1"><span class="text-xl font-bold">TOTAL CONTADO</span><span class="text-2xl font-extrabold tabular-nums">{{ formatearColones(cierreVivo.totalContado) }}</span></p>
             </div>
             <input v-model="notasCaja" type="text" maxlength="300" placeholder="Nota (si algo no cuadra, explíquelo aquí)" class="mt-2 w-full rounded-xl border-2 border-slate-300 px-3 py-2 text-base outline-none focus:border-blue-500" />
             <p v-if="errorCaja" class="mt-2 rounded-xl bg-red-100 px-4 py-3 text-lg font-bold text-red-700">{{ errorCaja }}</p>
             <button type="button" class="mt-3 w-full rounded-xl bg-red-600 py-3 text-lg font-extrabold text-white shadow-sm hover:bg-red-700" @click="hacerCerrarCaja">CERRAR CAJA</button>
           </template>
           <template v-else-if="cierreHecho">
-            <div class="rounded-2xl p-5 text-center" :class="cierreHecho.diferencia === 0 ? 'bg-green-100' : 'bg-amber-100'">
-              <p class="text-2xl font-extrabold" :class="cierreHecho.diferencia === 0 ? 'text-green-800' : 'text-amber-800'">{{ cierreHecho.diferencia === 0 ? 'La caja cuadra exacto' : cierreHecho.diferencia < 0 ? `Faltan ${formatearColones(-cierreHecho.diferencia)}` : `Sobran ${formatearColones(cierreHecho.diferencia)}` }}</p>
-              <p class="mt-1 text-lg text-slate-700">Debía haber {{ formatearColones(cierreHecho.efectivoEsperado) }} · usted contó {{ formatearColones(cierreHecho.efectivoContado) }}</p>
-              <div v-if="cierreHecho.mediosContados" class="mt-3 space-y-1 text-base text-slate-800">
-                <p v-for="m in OTROS_MEDIOS" :key="m"><b>{{ ETIQUETA[m] }}:</b> voucher/SINPE {{ formatearColones(cierreHecho.mediosContados[m] ?? 0) }} · sistema {{ formatearColones(cierreHecho.mediosEsperados?.[m] ?? 0) }}</p>
+            <div class="rounded-2xl p-5 text-center" :class="cierreTotales.diferencia === 0 ? 'bg-green-100' : 'bg-amber-100'">
+              <p class="text-2xl font-extrabold" :class="cierreTotales.diferencia === 0 ? 'text-green-800' : 'text-amber-800'">{{ textoDiferencia(cierreTotales.diferencia) }}</p>
+              <p class="mt-1 text-lg text-slate-700">Debía haber {{ formatearColones(cierreTotales.totalEsperado) }} · contó {{ formatearColones(cierreTotales.totalContado) }}</p>
+              <div class="mt-3 space-y-1 text-left text-base text-slate-800">
+                <p><b>Efectivo:</b> debía {{ formatearColones(cierreTotales.efectivoEsperado) }} · contó {{ formatearColones(cierreTotales.efectivoContado) }} · {{ textoDiferencia(cierreTotales.diferenciaEfectivo) }}</p>
+                <template v-if="!cierreTotales.sinMedios">
+                  <p v-for="m in cierreTotales.medios" :key="m.medio"><b>{{ ETIQUETA[m.medio] }}:</b> sistema {{ formatearColones(m.sistema) }} · voucher/SINPE {{ formatearColones(m.contado) }} · {{ textoDiferencia(m.diferencia) }}</p>
+                </template>
               </div>
-              <p v-if="cierreHecho.diferencia !== 0" class="mt-2 text-base font-semibold text-amber-900">La administración verá esta diferencia. Si sabe por qué pasó, avísele.</p>
+              <p v-if="cierreTotales.diferencia !== 0" class="mt-2 text-base font-semibold text-amber-900">La administración verá esta diferencia. Si sabe por qué pasó, avísele.</p>
             </div>
-            <button type="button" class="mt-3 w-full rounded-xl bg-slate-800 py-3 text-base font-extrabold text-white hover:bg-slate-900" @click="panel = ''; cierreHecho = null">LISTO</button>
+            <button type="button" class="mt-3 w-full rounded-xl border-2 border-slate-800 py-3 text-base font-extrabold text-slate-800 hover:bg-slate-100" @click="imprimirCierre(cierreHecho)">IMPRIMIR CIERRE</button>
+            <button type="button" class="mt-2 w-full rounded-xl bg-slate-800 py-3 text-base font-extrabold text-white hover:bg-slate-900" @click="panel = ''; cierreHecho = null">LISTO</button>
           </template>
         </template>
 
@@ -1501,6 +1535,7 @@ watch(
           <TiquetePos v-if="dosCopias" :venta="ventaImpresion" :reimpresion="esReimpresion" etiqueta="COPIA DEL COMERCIO · adjuntar al voucher del datáfono" />
         </template>
         <NotaCreditoPos v-else-if="notaImpresion" :nota="notaImpresion" :reimpresion="esReimpresion" />
+        <CierrePos v-else-if="cierreImpresion" :cierre="cierreImpresion" />
       </div>
     </Teleport>
   </div>

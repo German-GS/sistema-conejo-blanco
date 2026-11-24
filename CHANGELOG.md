@@ -7,6 +7,12 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.35.0 — 24 nov 2026 — Cierre de caja con tarjeta, SINPE y transferencia, e impresión del cierre
+- **Total del cierre con todos los medios.** El total contado suma billetes y monedas más lo que suma tarjeta, SINPE y transferencia (lo que dice el voucher y los SINPE). El total esperado suma el efectivo que debía haber más lo que el sistema registró en cada medio. La diferencia se calcula sobre ese total, así que ya no sale faltante por los medios electrónicos.
+- **Diferencia por medio.** Después de cerrar, la caja muestra la diferencia de efectivo y la de tarjeta, SINPE y transferencia por separado.
+- **Imprimir el cierre.** Después de cerrar la caja, «IMPRIMIR CIERRE» saca una copia de 80 mm con el efectivo (fondo, lo que debía haber, lo contado y el desglose por billete y moneda), cada medio con sistema, voucher o SINPE y diferencia, el total contado, la diferencia total, la nota del cajero y líneas para firmas.
+- **Nota:** el asiento contable de la diferencia sigue siendo solo de efectivo. Los cierres anteriores muestran solo el efectivo.
+
 ## 1.34.4 — 24 nov 2026 — Ventas de prueba visibles en cierres e informes mientras el modo de prueba está encendido
 - **Cierre y reportes.** Con el modo de prueba encendido, el cierre de caja, el informe de ventas, la lista de ventas y los resúmenes muestran todas las ventas de prueba. Con el modo apagado, no cambia nada.
 - Una caja nunca mezcla ventas de prueba y reales, así que el cierre cuenta todas las ventas vigentes de la caja.
