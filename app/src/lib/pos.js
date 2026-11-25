@@ -29,6 +29,7 @@ export const pos = reactive({
   sincronizando: false,
   ultimoSync: null,
   avisoSync: '',
+  trabajoEnCurso: '', // lo que la persona tiene a medias en pantalla (la pantalla de la caja lo actualiza); impide recargar sin perderlo
   avisoPrueba: '', // aviso cuando una caja de prueba termina sola (se apagó el modo de prueba)
   imprimirAuto: true,
   movimientosCaja: [], // gastos y depósitos registrados desde esta terminal (descuentan del efectivo esperado)
@@ -959,4 +960,30 @@ async function depurar() {
       pos.cajas = pos.cajas.filter((x) => x.id !== c.id);
     }
   }
+}
+
+// Todo lo que esta terminal todavía no ha enviado al servidor (queda guardado en la computadora hasta que se envíe).
+export const cantidadPorEnviar = () =>
+  pendientes.value.length +
+  pos.cajas.filter((c) => !c.aperturaEnviada || (c.cerradaEn && !c.cierreEnviado)).length +
+  pos.ordenes.filter((o) => !o.enviada && !o.rechazada).length +
+  recepcionesPorEnviar.value.length +
+  ajustesPorEnviar.value.length +
+  entradasPorEnviar.value.length +
+  fotosPorSubir.value.length;
+
+// Antes de recargar la página para tomar una versión nueva: que no haya nada a medias en pantalla, que haya internet para volver a
+// cargar el sistema y que todo lo pendiente (ventas, cierres, inventario) ya esté en el servidor. Devuelve { ok, motivo }.
+export async function prepararActualizacion() {
+  if (pos.trabajoEnCurso) return { ok: false, motivo: `Primero termine ${pos.trabajoEnCurso}: si actualiza ahora se borraría.` };
+  if (!navigator.onLine) return { ok: false, motivo: 'No hay internet. Sin conexión el sistema no puede cargar la versión nueva; espere a que regrese. Lo que ya cobró está guardado.' };
+  for (let i = 0; i < 30 && pos.sincronizando; i += 1) await new Promise((r) => setTimeout(r, 500));
+  try {
+    await sincronizar();
+  } catch {
+    /* si falla, abajo se ve que todavía queda algo por enviar */
+  }
+  const faltan = cantidadPorEnviar();
+  if (faltan > 0) return { ok: false, motivo: `Todavía se están enviando ${faltan} registro${faltan === 1 ? '' : 's'} (ventas, cierres o inventario). Espere un momento y vuelva a tocar «Actualizar». No se pierde nada.` };
+  return { ok: true, motivo: '' };
 }

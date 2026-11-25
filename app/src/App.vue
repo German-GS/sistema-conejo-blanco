@@ -1,5 +1,5 @@
 <script setup>
-import { ref, watch, onBeforeUnmount } from 'vue';
+import { computed, ref, watch, onBeforeUnmount } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from './stores/auth.js';
 import AppFooter from './components/AppFooter.vue';
@@ -28,6 +28,35 @@ watch(
 );
 const mantenimiento = ref('');
 const recargar = () => window.location.reload();
+
+// En la caja (POS) el aviso de versión nueva es tranquilo: no tapa nada y no recarga hasta que no haya nada a medias ni pendiente de enviar.
+const enCaja = computed(() => route.path.startsWith('/pos'));
+const actualizando = ref(false);
+const motivoNoActualiza = ref('');
+const avisoOculto = ref(false);
+let ocultarTimer = null;
+async function actualizarCaja() {
+  if (actualizando.value) return;
+  actualizando.value = true;
+  motivoNoActualiza.value = '';
+  try {
+    const { prepararActualizacion } = await import('./lib/pos.js');
+    const r = await prepararActualizacion();
+    if (r.ok) return recargar();
+    motivoNoActualiza.value = r.motivo;
+  } catch {
+    motivoNoActualiza.value = 'No se pudo preparar la actualización. Intente de nuevo en un momento; lo que ya cobró está guardado.';
+  } finally {
+    actualizando.value = false;
+  }
+}
+function masTarde() {
+  avisoOculto.value = true;
+  motivoNoActualiza.value = '';
+  clearTimeout(ocultarTimer);
+  ocultarTimer = setTimeout(() => (avisoOculto.value = false), 10 * 60_000);
+}
+onBeforeUnmount(() => clearTimeout(ocultarTimer));
 
 function alMantenimiento(e) {
   if (auth.esSistema) return;
@@ -96,7 +125,16 @@ onBeforeUnmount(() => {
     <router-view />
     <AppFooter />
   </div>
-  <div v-if="version.nueva" class="fixed inset-x-0 top-0 z-[115] flex flex-wrap items-center justify-center gap-3 bg-blue-700 px-4 py-2 text-center text-sm font-semibold text-white" role="status">
+  <div v-if="version.nueva && enCaja && !avisoOculto" class="fixed inset-x-3 bottom-4 z-[115] mx-auto flex max-w-xl flex-col gap-2 rounded-2xl border border-blue-300 bg-blue-50 px-4 py-3 text-sm text-slate-900 shadow-lg sm:inset-x-auto sm:left-4 sm:mx-0" role="status">
+    <p class="font-bold text-blue-800">Hay una actualización del sistema</p>
+    <p>No se preocupe, puede seguir trabajando. Cuando termine de cobrar y no tenga clientes, toque «Actualizar». Antes de actualizar el sistema envía todo lo que falta, así no se pierde nada.</p>
+    <p v-if="motivoNoActualiza" class="rounded-lg bg-amber-100 px-3 py-2 font-semibold text-amber-900" role="alert">{{ motivoNoActualiza }}</p>
+    <div class="flex flex-wrap justify-end gap-2">
+      <button type="button" class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100" @click="masTarde">Más tarde</button>
+      <button type="button" class="rounded-lg bg-blue-700 px-3 py-1.5 font-bold text-white hover:bg-blue-800 disabled:opacity-60" :disabled="actualizando" @click="actualizarCaja">{{ actualizando ? 'Enviando lo pendiente…' : 'Actualizar' }}</button>
+    </div>
+  </div>
+  <div v-else-if="version.nueva && !enCaja" class="fixed inset-x-0 top-0 z-[115] flex flex-wrap items-center justify-center gap-3 bg-blue-700 px-4 py-2 text-center text-sm font-semibold text-white" role="status">
     <span>Hay una versión nueva del sistema. Actualice para evitar errores en pantallas que cambiaron.</span>
     <button type="button" class="rounded-lg bg-white px-3 py-1 font-bold text-blue-700 hover:bg-blue-50" @click="recargar">Actualizar ahora</button>
   </div>

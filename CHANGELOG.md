@@ -7,6 +7,11 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.38.1 — 25 nov 2026 — Aviso de actualización tranquilo en la caja
+- **En la caja, el aviso de versión nueva ya no es una barra azul que apura.** Ahora aparece abajo, sin tapar nada, con este mensaje: no se preocupe, siga trabajando y, cuando termine de cobrar y no tenga clientes, toque «Actualizar». Tiene el botón «Más tarde» (vuelve a aparecer a los 10 minutos).
+- **Actualizar es seguro.** Antes de recargar, la caja comprueba tres cosas: que no haya un tiquete, un conteo o un gasto a medias en pantalla (si lo hay, avisa y no recarga); que haya internet (sin conexión no se podría cargar la versión nueva); y que todo lo pendiente (ventas, cierres, inventario, facturas de compra y sus fotos) ya esté enviado al servidor, enviándolo en ese momento. Si falta algo, lo dice y no recarga. Lo cobrado siempre queda guardado en la computadora.
+- En el panel de administración el aviso sigue igual (barra azul arriba).
+
 ## 1.38.0 — 25 nov 2026 — Análisis de ventas de las tiendas (panel de administración)
 - **Pestaña nueva «Análisis» en el Panel de tiendas.** Solo existe en el panel de administración (no aparece en la caja) y la ve quien tiene el permiso de ver el panel de tiendas.
 - **Filtros:** rango de fechas con atajos (hoy, 7 días, 30 días, este mes, mes anterior, 3 meses, este año, todo), tienda, producto (por código o nombre) y precio con que se vendió (normal, promoción o mayorista).

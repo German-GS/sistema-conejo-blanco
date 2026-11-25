@@ -683,6 +683,11 @@ async function hacerCerrarCaja() {
 const turno = computed(() => resumenTurno());
 // ---- Gastos y depósitos de la gaveta (se registran con internet; descuentan del efectivo esperado)
 const formMov = ref(''); // '', 'gasto' o 'deposito'
+// Lo que está a medias en pantalla: mientras haya algo, el aviso de «actualización disponible» no deja recargar (se perdería).
+watch([() => carrito.value.length, contando, formMov], () => {
+  pos.trabajoEnCurso = carrito.value.length ? 'el tiquete que tiene sin cobrar' : contando.value ? 'el conteo de inventario' : formMov.value ? 'el gasto o depósito que está registrando' : '';
+});
+onBeforeUnmount(() => (pos.trabajoEnCurso = ''));
 const CATEGORIAS_GASTO = [['5911', 'Limpieza'], ['5912', 'Servicios (agua, luz, internet)'], ['5913', 'Transporte'], ['5914', 'Papelería'], ['5915', 'Otros']];
 const movGasto = reactive({ categoria: '5912', monto: '', descripcion: '', proveedor: '', factura: '' });
 const movDeposito = reactive({ monto: '', bancoId: '', referencia: '' });
