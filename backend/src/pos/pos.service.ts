@@ -20,6 +20,8 @@ import { CUENTA, ContabilidadService } from '../contabilidad/contabilidad.servic
 import { ConfiguracionService } from '../configuracion/configuracion.service.js';
 import { OrdenesTiendaService, type ResultadoOrdenSync } from './ordenes-tienda.service.js';
 import { AjustesTiendaService } from './ajustes-tienda.service.js';
+import { EntradasFacturaService } from './entradas-factura.service.js';
+import { Permiso } from '../common/enums/permiso.enum.js';
 import { PerfilesTiendaService } from './perfiles-tienda.service.js';
 import { EspejoPruebaService } from './espejo-prueba.service.js';
 import { ClientesService } from '../clientes/clientes.service.js';
@@ -71,6 +73,7 @@ export class PosService {
     private readonly configuracion: ConfiguracionService,
     private readonly ordenes: OrdenesTiendaService,
     private readonly ajustes: AjustesTiendaService,
+    private readonly entradasFactura: EntradasFacturaService,
     private readonly perfiles: PerfilesTiendaService,
     private readonly espejo: EspejoPruebaService,
     private readonly actividad: ActividadTiendaService,
@@ -137,6 +140,56 @@ export class PosService {
   }
 
   // Todo lo que la terminal necesita para trabajar sin internet: productos (los que no tienen precio de tienda solo se pueden pedir, no vender), existencias y datos del tiquete.
+  // Libro diario de la caja abierta en la tienda: su fondo, sus ventas en efectivo y medios, lo que debe haber en la gaveta,
+  // y los asientos que salen de sus ventas. Solo lo de la caja abierta: los cierres anteriores no aparecen aquí.
+  async libroDiarioTienda(usuario: { id: string; rol: string }, ubicacionId: string) {
+    await this.exigirTiendaPropia(usuario, ubicacionId);
+    await this.tiendaOFallar(ubicacionId);
+    const [caja] = await this.dataSource.query(
+      `SELECT c.id, c.abierta_en::text AS "abiertaEn", c.cajero_id AS "cajeroId", us.nombre AS cajero, c.fondo_inicial::float8 AS "fondoInicial"
+       FROM pos_cajas c LEFT JOIN usuarios us ON us.id = c.cajero_id
+       WHERE c.ubicacion_id = $1 AND c.cerrada_en IS NULL ORDER BY c.abierta_en DESC LIMIT 1`,
+      [ubicacionId],
+    );
+    if (!caja) return { caja: null, medios: [], gastos: 0, depositos: 0, esperado: 0, asientos: [] };
+    const medios: Array<Record<string, unknown>> = await this.dataSource.query(
+      `SELECT p.medio, SUM(p.monto)::float8 AS monto FROM pos_pagos p JOIN pos_ventas v ON v.id = p.venta_id
+       WHERE v.caja_id = $1 AND v.estado = 'vigente' GROUP BY p.medio ORDER BY p.medio`,
+      [caja.id],
+    );
+    const efectivo = Number(medios.find((m) => m.medio === 'efectivo')?.monto ?? 0);
+    const [{ gastos, depositos }] = await this.dataSource.query(
+      `SELECT (SELECT COALESCE(SUM(monto), 0)::float8 FROM pos_gastos WHERE caja_id = $1) AS gastos,
+              (SELECT COALESCE(SUM(monto), 0)::float8 FROM pos_depositos WHERE caja_id = $1) AS depositos`,
+      [caja.id],
+    );
+    const esperado = redondear(Number(caja.fondoInicial) + efectivo - Number(gastos) - Number(depositos));
+    const asientos: Array<Record<string, unknown>> = await this.dataSource.query(
+      `SELECT a.id, a.numero, a.fecha::text AS fecha, a.descripcion, a.origen_tipo AS "origenTipo"
+       FROM asientos_contables a
+       WHERE a.origen_tipo = 'pos_venta' AND a.origen_id IN (SELECT id FROM pos_ventas WHERE caja_id = $1)
+          OR (a.origen_tipo = 'reversa' AND a.origen_id IN (SELECT o.id FROM asientos_contables o WHERE o.origen_tipo = 'pos_venta' AND o.origen_id IN (SELECT id FROM pos_ventas WHERE caja_id = $1)))
+       ORDER BY a.numero`,
+      [caja.id],
+    );
+    const ids = asientos.map((a) => a.id);
+    const lineas: Array<Record<string, unknown>> = ids.length
+      ? await this.dataSource.query(
+          `SELECT l.asiento_id AS "asientoId", cu.codigo, cu.nombre, l.debe::float8 AS debe, l.haber::float8 AS haber
+           FROM lineas_asiento l JOIN cuentas_contables cu ON cu.id = l.cuenta_id WHERE l.asiento_id = ANY($1::uuid[]) ORDER BY l.asiento_id, cu.codigo`,
+          [ids],
+        )
+      : [];
+    return {
+      caja: { id: caja.id, abiertaEn: caja.abiertaEn, cajero: caja.cajero, fondoInicial: Number(caja.fondoInicial) },
+      medios,
+      gastos: Number(gastos),
+      depositos: Number(depositos),
+      esperado,
+      asientos: asientos.map((a) => ({ ...a, lineas: lineas.filter((l) => l.asientoId === a.id).map(({ asientoId: _ignorado, ...l }) => l) })),
+    };
+  }
+
   // Ventas de un día de la tienda (todas las cajas), con sus líneas y pagos, en la forma que usa la caja.
   // Sirve para que la lista del día de una computadora incluya lo vendido en otra caja o en otra computadora.
   async ventasTiendaDia(usuario: { id: string; rol: string }, ubicacionId: string, fecha?: string) {
@@ -243,7 +296,7 @@ export class PosService {
   }
 
   // Recibe lo que la terminal guardó (con o sin internet). Es seguro reenviar: lo ya recibido se reconoce por su id.
-  async sincronizar(usuario: { id: string; rol: string }, dto: SincronizarPosDto) {
+  async sincronizar(usuario: { id: string; rol: string; permisos?: Set<Permiso> }, dto: SincronizarPosDto) {
     await this.exigirTiendaPropia(usuario, dto.ubicacionId);
     const tienda = await this.tiendaOFallar(dto.ubicacionId);
     const cfg = await this.obtenerConfig();
@@ -280,9 +333,11 @@ export class PosService {
     // 2c. Mercadería que la tienda aceptó sin internet.
     const resultadosRecepciones = [];
     for (const r of dto.recepciones ?? []) resultadosRecepciones.push(await this.ordenes.recibirDesdeTerminal(usuario, tienda.id, r));
-    // 2d. Conteos de inventario hechos en la tienda (solo suben la existencia).
+    // 2d. Ajustes de inventario y entradas por factura de compra hechos en la tienda (solo con el permiso de inventario).
     const resultadosAjustes = [];
-    for (const a of dto.ajustes ?? []) resultadosAjustes.push(await this.ajustes.guardar(tienda, usuario.id, a));
+    for (const a of dto.ajustes ?? []) resultadosAjustes.push(await this.ajustes.guardar(tienda, usuario.id, a, EntradasFacturaService.puedeCambiarInventario(usuario)));
+    const resultadosEntradas = [];
+    for (const e of dto.entradas ?? []) resultadosEntradas.push(await this.entradasFactura.guardar(tienda, usuario, e));
     // 2e. Registro de actividad de la caja (con la hora en que de verdad ocurrió cada cosa).
     if (dto.actividad?.length) await this.actividad.guardarDeTerminal(tienda.id, usuario.id, dto.actividad).catch((err) => this.logger.error(`No se pudo guardar la actividad de la caja: ${err instanceof Error ? err.message : err}`));
     // Lo que el servidor no pudo aceptar queda anotado para que la administración lo vea en el panel.
@@ -291,6 +346,7 @@ export class PosService {
       ...resultadosOrdenes.filter((r) => r.estado === 'error').map((r) => `pedido ${r.id.slice(0, 8)}: ${r.mensaje}`),
       ...resultadosRecepciones.filter((r) => r.estado === 'error').map((r) => `recepción ${r.ordenId.slice(0, 8)}: ${r.mensaje}`),
       ...resultadosAjustes.filter((r) => r.estado === 'error').map((r) => `conteo ${r.id.slice(0, 8)}: ${r.mensaje}`),
+      ...resultadosEntradas.filter((r) => r.estado === 'error').map((r) => `entrada por factura ${r.id.slice(0, 8)}: ${r.mensaje}`),
     ];
     for (const texto of rechazos) await this.actividad.registrarPanel({ ubicacionId: tienda.id, usuarioId: usuario.id, tipo: 'sincronizacion_rechazada', detalle: `El servidor no aceptó: ${texto}` });
     // 3. Cierres de caja (ya con todas las ventas del turno).
@@ -312,7 +368,7 @@ export class PosService {
       this.dataSource.query('SELECT COALESCE(MAX(numero), 0)::int AS n FROM pos_ordenes WHERE ubicacion_id = $1', [tienda.id]),
       this.ordenes.recientes(tienda.id),
     ]);
-    return { ventas: resultados, cajas: resultadosCajas, ordenes: resultadosOrdenes, recepciones: resultadosRecepciones, ajustes: resultadosAjustes, ordenesRecientes: recientes, ultimoNumeroOrden: ultimaOrden[0].n, stock, ultimoNumero: ultimo[0].n, sincronizadoEn: new Date().toISOString() };
+    return { ventas: resultados, cajas: resultadosCajas, ordenes: resultadosOrdenes, recepciones: resultadosRecepciones, ajustes: resultadosAjustes, entradas: resultadosEntradas, ordenesRecientes: recientes, ultimoNumeroOrden: ultimaOrden[0].n, stock, ultimoNumero: ultimo[0].n, sincronizadoEn: new Date().toISOString() };
   }
 
   private async guardarApertura(tienda: Ubicacion, usuarioId: string, c: PosCajaDto): Promise<void> {

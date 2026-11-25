@@ -1,0 +1,79 @@
+import { Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne, OneToMany, PrimaryColumn, PrimaryGeneratedColumn, type Relation } from 'typeorm';
+import { Ubicacion } from '../ubicaciones/ubicacion.entity.js';
+
+// Entrada de mercadería a una tienda respaldada por una factura de compra. Solo sube el inventario: no genera asientos,
+// pagos ni movimientos de dinero (el monto es un dato de referencia). El id lo crea la terminal para que reenviar no duplique.
+@Entity({ name: 'entradas_factura_tienda' })
+@Index('uq_entrada_factura_tienda_proveedor_numero', ['ubicacionId', 'proveedorClave', 'numeroFacturaClave'], { unique: true })
+export class EntradaFacturaTienda {
+  @PrimaryColumn('uuid')
+  id: string;
+
+  @ManyToOne(() => Ubicacion, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'ubicacion_id' })
+  ubicacion: Relation<Ubicacion>;
+
+  @Column({ type: 'uuid', name: 'ubicacion_id' })
+  ubicacionId: string;
+
+  @Column({ type: 'varchar', length: 120, name: 'proveedor_nombre' })
+  proveedorNombre: string;
+
+  // Nombre del proveedor sin mayúsculas, tildes ni espacios de más: sirve para reconocer la misma factura escrita distinto.
+  @Column({ type: 'varchar', length: 120, name: 'proveedor_clave' })
+  proveedorClave: string;
+
+  @Column({ type: 'varchar', length: 60, name: 'numero_factura' })
+  numeroFactura: string;
+
+  @Column({ type: 'varchar', length: 60, name: 'numero_factura_clave' })
+  numeroFacturaClave: string;
+
+  @Column({ type: 'date' })
+  fecha: string;
+
+  // Total de la factura, solo como referencia.
+  @Column({ type: 'decimal', precision: 14, scale: 2 })
+  monto: string;
+
+  @Column({ type: 'varchar', length: 300, nullable: true })
+  nota: string | null;
+
+  // Foto de la factura (opcional), como imagen reducida en base64. Se sube aparte para no frenar la sincronización.
+  @Column({ type: 'text', nullable: true })
+  foto: string | null;
+
+  @Column({ type: 'uuid', name: 'creada_por_id' })
+  creadaPorId: string;
+
+  @CreateDateColumn({ name: 'creado_en' })
+  creadoEn: Date;
+
+  @OneToMany(() => EntradaFacturaTiendaLinea, (l) => l.entrada, { cascade: true })
+  lineas: Relation<EntradaFacturaTiendaLinea>[];
+}
+
+@Entity({ name: 'entrada_factura_tienda_lineas' })
+export class EntradaFacturaTiendaLinea {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @ManyToOne(() => EntradaFacturaTienda, (e) => e.lineas, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'entrada_id' })
+  entrada: Relation<EntradaFacturaTienda>;
+
+  @Column({ type: 'uuid', name: 'entrada_id' })
+  entradaId: string;
+
+  @Column({ type: 'uuid', name: 'variante_id' })
+  varianteId: string;
+
+  @Column({ type: 'varchar', length: 40 })
+  codigo: string;
+
+  @Column({ type: 'varchar', length: 80 })
+  color: string;
+
+  @Column({ type: 'int' })
+  cantidad: number;
+}

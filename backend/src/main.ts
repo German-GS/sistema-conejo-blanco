@@ -11,6 +11,9 @@ async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   const config = app.get(ConfigService);
 
+  // La foto de una factura de compra llega reducida (unos cientos de KB); el límite por defecto (100 KB) la rechazaría.
+  app.useBodyParser('json', { limit: '1mb' });
+
   // Detrás de Cloud Run / proxy: sin esto todas las IP serían la del balanceador
   // y el límite de peticiones (ThrottlerGuard) se aplicaría a todos juntos.
   app.set('trust proxy', 1);

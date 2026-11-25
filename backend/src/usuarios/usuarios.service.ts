@@ -12,6 +12,7 @@ import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { SistemaConfigService } from '../sistema/sistema-config.service.js';
 import { cifrarSecreto, descifrarSecreto } from '../auth/totp.js';
 import { UsuarioPermiso } from './usuario-permiso.entity.js';
+import { Permiso } from '../common/enums/permiso.enum.js';
 import type { CrearUsuarioDto } from './dto/crear-usuario.dto.js';
 import type { ActualizarUsuarioDto } from './dto/actualizar-usuario.dto.js';
 import type { CambiarPasswordDto } from './dto/cambiar-password.dto.js';
@@ -313,8 +314,12 @@ export class UsuariosService implements OnModuleInit {
     if (usuario.rol === Rol.SISTEMA) {
       throw new BadRequestException('La cuenta del administrador del sistema siempre tiene acceso total: sus permisos no se ajustan.');
     }
-    if (usuario.rol === Rol.VENDEDOR || usuario.rol === Rol.ENCARGADO_TIENDA) {
-      throw new BadRequestException('Esta cuenta usa su propia pantalla (pedidos o caja): no tiene permisos que ajustar.');
+    if (usuario.rol === Rol.VENDEDOR) {
+      throw new BadRequestException('Esta cuenta usa su propia pantalla (pedidos): no tiene permisos que ajustar.');
+    }
+    // El encargado de tienda solo usa la caja: lo único que se le puede dar de más es cambiar el inventario de las tiendas.
+    if (usuario.rol === Rol.ENCARGADO_TIENDA && dto.permisos.some((p) => p.permiso !== Permiso.POS_INVENTARIO || !p.concedido)) {
+      throw new BadRequestException('A una cuenta de caja solo se le puede dar el permiso de cambiar el inventario de la tienda.');
     }
 
     await this.usuarioPermisoRepo.delete({ usuarioId });

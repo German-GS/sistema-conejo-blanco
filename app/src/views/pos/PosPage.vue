@@ -14,13 +14,16 @@ import { api, ApiError } from '../../lib/api.js';
 import { formatearColones, formatearFechaHora } from '../../lib/format.js';
 import {
   cuentaVenta, abrirCaja, alertasLocales, buscar, buscarExacto, cambiarTienda, esVendible, cerrarCaja, cobrar, descargarCatalogo, detenerPos, efectivoEsperado, elegirTienda, movimientosDeCaja, registrarMovimiento, registrarClienteCaja, registrarProveedorCaja, buscarTiqueteNota, crearNotaCredito,
-  BILLETES, MONEDAS, OTROS_MEDIOS, totalesDeCierre, guardarDosCopiasTarjeta, guardarImprimirAuto, redondearTotal, iniciarPos, minimoDe, ajustesPorEnviar, ajustesRechazados, desdeUltimoRespaldo, guardarConteo, respaldar, restaurar, reintentarAjustes, recepcionPendiente, recepcionesPorEnviar, recepcionesRechazadas, reintentarRecepciones, numeroTexto, pendientes, pos, rechazadas, reintentarRechazadas, resumenTurno, sincronizar, stockDe, sugerenciasPedido, ordenesPendientes,
+  BILLETES, MONEDAS, OTROS_MEDIOS, totalesDeCierre, guardarDosCopiasTarjeta, guardarImprimirAuto, redondearTotal, iniciarPos, minimoDe, ajustesPorEnviar, ajustesRechazados, desdeUltimoRespaldo, entradasPorEnviar, entradasRechazadas, reintentarEntradas, guardarConteo, respaldar, restaurar, reintentarAjustes, recepcionPendiente, recepcionesPorEnviar, recepcionesRechazadas, reintentarRecepciones, numeroTexto, pendientes, pos, rechazadas, reintentarRechazadas, resumenTurno, sincronizar, stockDe, sugerenciasPedido, ordenesPendientes,
 } from '../../lib/pos.js';
 import { listaEsperada, NOMBRE_LISTA, pisoRebajo, precioDeLista, PROMO_MINIMO_PARES_POR_DEFECTO } from '../../lib/precios-pos.js';
 import TiquetePos from './TiquetePos.vue';
 import NotaCreditoPos from './NotaCreditoPos.vue';
 import CierrePos from './CierrePos.vue';
 import ListaDiaPos from './ListaDiaPos.vue';
+import EntradaFacturaPanel from './EntradaFacturaPanel.vue';
+import LibroDiarioPanel from './LibroDiarioPanel.vue';
+import LibroDiarioPos from './LibroDiarioPos.vue';
 import PedidoReposicion from './PedidoReposicion.vue';
 
 const auth = useAuthStore();
@@ -139,22 +142,22 @@ function exportarInventario() {
   avisar(`Se descargó el inventario (${invFilas.value.length} producto(s)).`);
 }
 
-// ---- Conteo de inventario (solo sube la existencia; lo que baja, baja por ventas). Queda en el kardex y en la bitácora del sistema.
+// ---- Cambiar el inventario (entradas por factura y ajustes que suben o bajan): solo quien tiene el permiso de inventario de las tiendas.
+// El servidor lo vuelve a comprobar; esto solo decide qué botones se muestran. Queda en el kardex y en la bitácora del sistema.
+const puedeInventario = computed(() => auth.tienePermiso('pos.inventario'));
 const contando = ref(false);
 const conteo = ref({});
 const notaConteo = ref('');
-const documentoConteo = ref('');
 const errorConteo = ref('');
 const guardandoConteo = ref(false);
 const diferenciaConteo = (v) => Math.round(Number(conteo.value[v.varianteId])) - stockDe(v.varianteId);
 const lineasConteo = computed(() => Object.entries(conteo.value).filter(([, c]) => c !== '' && c !== undefined && c !== null && Number.isFinite(Number(c))).map(([varianteId]) => ({ varianteId, cantidad: diferenciaConteo({ varianteId }) })));
-const hayBajada = computed(() => lineasConteo.value.some((l) => l.cantidad < 0));
-const paresConteo = computed(() => lineasConteo.value.filter((l) => l.cantidad > 0).reduce((a, l) => a + l.cantidad, 0));
-const conteoValido = computed(() => paresConteo.value > 0 && !hayBajada.value && notaConteo.value.trim().length >= 3 && documentoConteo.value.trim().length >= 3);
+const paresSuben = computed(() => lineasConteo.value.filter((l) => l.cantidad > 0).reduce((a, l) => a + l.cantidad, 0));
+const paresBajan = computed(() => lineasConteo.value.filter((l) => l.cantidad < 0).reduce((a, l) => a - l.cantidad, 0));
+const conteoValido = computed(() => (paresSuben.value > 0 || paresBajan.value > 0) && notaConteo.value.trim().length >= 3);
 function empezarConteo() {
   conteo.value = {};
   notaConteo.value = '';
-  documentoConteo.value = '';
   errorConteo.value = '';
   invTodo.value = true;
   contando.value = true;
@@ -163,12 +166,12 @@ async function guardarElConteo() {
   errorConteo.value = '';
   guardandoConteo.value = true;
   try {
-    await guardarConteo(lineasConteo.value.filter((l) => l.cantidad > 0), notaConteo.value, documentoConteo.value);
-    avisar(`Conteo guardado: se sumaron ${paresConteo.value} pares al inventario.`);
+    await guardarConteo(lineasConteo.value.filter((l) => l.cantidad !== 0), notaConteo.value);
+    avisar(`Ajuste guardado${paresSuben.value ? `: se sumaron ${paresSuben.value} pares` : ''}${paresBajan.value ? `${paresSuben.value ? ' y' : ':'} se restaron ${paresBajan.value} pares` : ''}.`);
     contando.value = false;
     conteo.value = {};
   } catch (err) {
-    errorConteo.value = err instanceof Error ? err.message : 'No se pudo guardar el conteo.';
+    errorConteo.value = err instanceof Error ? err.message : 'No se pudo guardar el ajuste.';
   } finally {
     guardandoConteo.value = false;
   }
@@ -204,7 +207,7 @@ async function confirmarClave() {
 
 // ---- Respaldo de seguridad (por si se borran los datos del navegador)
 const restauradoMsg = ref('');
-const porEnviarTotal = computed(() => pendientes.value.length + ordenesPendientes.value.length + recepcionesPorEnviar.value.length + ajustesPorEnviar.value.length);
+const porEnviarTotal = computed(() => pendientes.value.length + ordenesPendientes.value.length + recepcionesPorEnviar.value.length + ajustesPorEnviar.value.length + entradasPorEnviar.value.length);
 async function guardarRespaldo() {
   const r = await respaldar();
   avisar(`Respaldo guardado en la carpeta de descargas (${r.ventas} venta(s), ${r.cajas} caja(s), ${r.ordenes} pedido(s)).`);
@@ -524,6 +527,7 @@ const dosCopias = computed(() => false);
 const notaImpresion = ref(null);
 const cierreImpresion = ref(null);
 const listaDiaImpresion = ref(null);
+const libroImpresion = ref(null);
 async function imprimir(venta, copia = false) {
   if (copia) void registrarActividad('tiquete_reimpreso', `Reimprimió el tiquete ${numeroTexto(venta)} por ${formatearColones(venta.total)}`);
   ventaImpresion.value = venta;
@@ -541,6 +545,17 @@ async function imprimirNota(nota, reimpresion = false) {
   listaDiaImpresion.value = null;
   esReimpresion.value = reimpresion;
   void registrarActividad('nota_credito_impresa', `Imprimió la nota de crédito ${nota.codigo}`);
+  await lanzarImpresion();
+}
+// Imprime el libro diario de la tienda (cierres y asientos de un día).
+async function imprimirLibroDiario(datos) {
+  libroImpresion.value = datos;
+  ventaImpresion.value = null;
+  notaImpresion.value = null;
+  cierreImpresion.value = null;
+  listaDiaImpresion.value = null;
+  esReimpresion.value = false;
+  void registrarActividad('libro_diario_impreso', `Imprimió el libro diario del ${datos.fecha}`);
   await lanzarImpresion();
 }
 // Imprime la lista consolidada del día (solo mercadería): código, color, pares y monto.
@@ -831,8 +846,9 @@ const avisos = computed(() => {
   if (recepcionesRechazadas.value.length) a.push({ tipo: 'error', icono: TriangleAlert, titulo: `${recepcionesRechazadas.value.length} recepción(es) de mercadería no se pudieron enviar`, texto: `${recepcionesRechazadas.value[0].error} Avise a la administración.`, accion: { texto: 'REINTENTAR', fn: () => void reintentarRecepciones() } });
   if (faltaConfirmar.value) a.push({ tipo: 'aviso', icono: KeyRound, titulo: 'Confirme su contraseña', texto: 'Ya hay internet. Escriba su contraseña para enviar al sistema lo que se hizo sin conexión.', accion: { texto: 'ESCRIBIR CONTRASEÑA', fn: () => (mostrarReauth.value = true) } });
   if (!pos.enLinea && porEnviarTotal.value > 0 && desdeUltimoRespaldo() > 2 * 3_600_000) a.push({ tipo: 'aviso', icono: Download, titulo: 'Guarde un respaldo', texto: `Hay ${porEnviarTotal.value} registro(s) sin enviar guardados solo en esta computadora. Si borran los datos del navegador se perderían.`, accion: { texto: 'GUARDAR RESPALDO', fn: () => void guardarRespaldo() } });
-  if (ajustesRechazados.value.length) a.push({ tipo: 'error', icono: TriangleAlert, titulo: 'Un conteo de inventario no se pudo enviar', texto: `${ajustesRechazados.value[0].error} Avise a la administración.`, accion: { texto: 'REINTENTAR', fn: () => void reintentarAjustes() } });
-  if (ajustesPorEnviar.value.length) a.push({ tipo: 'info', icono: RefreshCw, titulo: `${ajustesPorEnviar.value.length} conteo(s) de inventario por enviar`, texto: 'Ya cuentan en el inventario de la tienda. Se enviarán solos cuando haya internet.' });
+  if (entradasRechazadas.value.length) a.push({ tipo: 'error', icono: TriangleAlert, titulo: 'Una factura de compra no se pudo enviar', texto: `${entradasRechazadas.value[0].error} Avise a la administración.`, accion: { texto: 'REINTENTAR', fn: () => void reintentarEntradas() } });
+  if (ajustesRechazados.value.length) a.push({ tipo: 'error', icono: TriangleAlert, titulo: 'Un ajuste de inventario no se pudo enviar', texto: `${ajustesRechazados.value[0].error} Avise a la administración.`, accion: { texto: 'REINTENTAR', fn: () => void reintentarAjustes() } });
+  if (ajustesPorEnviar.value.length) a.push({ tipo: 'info', icono: RefreshCw, titulo: `${ajustesPorEnviar.value.length} ajuste(s) de inventario por enviar`, texto: 'Ya cuentan en el inventario de la tienda. Se enviarán solos cuando haya internet.' });
   if (recepcionesPorEnviar.value.length) a.push({ tipo: 'info', icono: RefreshCw, titulo: `${recepcionesPorEnviar.value.length} recepción(es) de mercadería por enviar`, texto: 'La mercadería ya cuenta en el inventario de la tienda. Se enviará sola cuando haya internet.' });
   if (pos.tienda && !pos.caja) a.push({ tipo: 'aviso', icono: Wallet, titulo: 'La caja está cerrada', texto: 'Para poder vender, primero abra la caja: cuente el efectivo con que empieza y escríbalo.', accion: { texto: 'ABRIR CAJA', fn: () => (panel.value = 'caja') } });
   if (cajaDeOtroDia.value) a.push({ tipo: 'aviso', icono: Wallet, titulo: 'La caja se abrió otro día', texto: 'Cuente el efectivo y cierre la caja; después ábrala de nuevo para empezar el día ordenado.', accion: { texto: 'CERRAR CAJA', fn: () => (panel.value = 'caja') } });
@@ -1498,8 +1514,10 @@ watch(
         </template>
 
         <template v-else-if="panel === 'inventario'">
+          <EntradaFacturaPanel v-if="!contando && puedeInventario" />
+          <LibroDiarioPanel v-if="!contando" @imprimir="imprimirLibroDiario" />
           <p v-if="!contando" class="mb-3 rounded-2xl bg-blue-600 p-4 text-lg text-white">Esto es lo que el sistema dice que hay en <b>esta tienda</b>. Si algo no cuadra con lo que ve en el estante, avise a la administración.</p>
-          <p v-else class="mb-3 rounded-2xl bg-blue-600 p-4 text-lg text-white"><b>Conteo:</b> cuente los pares que hay en el estante y escríbalos. Solo puede <b>subir</b> la existencia (lo que se vende baja solo). Si <b>falta</b> mercadería, avise a la administración. Deje en blanco lo que no cuente.</p>
+          <p v-else class="mb-3 rounded-2xl bg-blue-600 p-4 text-lg text-white"><b>Conteo:</b> cuente los pares que hay en el estante y escríbalos. Si la cantidad es distinta a la del sistema, el inventario se <b>sube o se baja</b> y queda anotado con su motivo. Deje en blanco lo que no cuente.</p>
           <input v-model="invTexto" type="search" placeholder="Busque por código, nombre o color" class="input" />
           <label class="mt-2 flex items-center gap-2 text-base font-semibold text-slate-700"><input v-model="invTodo" type="checkbox" class="size-5" /> Mostrar también lo que no tiene existencias</label>
           <p class="mt-2 text-sm text-slate-500">{{ invFilas.length }} producto(s) · {{ invPares }} pares en tienda</p>
@@ -1510,21 +1528,21 @@ watch(
               <span v-else class="w-36 shrink-0 text-right">
                 <span class="block text-sm text-slate-500">El sistema dice <b>{{ stockDe(v.varianteId) }}</b></span>
                 <input v-model="conteo[v.varianteId]" type="number" min="0" step="1" inputmode="numeric" placeholder="¿Cuántos hay?" class="input mt-1 !min-h-11 text-right text-xl font-extrabold" :aria-label="`Pares de ${v.codigo} ${v.color}`" />
-                <span v-if="conteo[v.varianteId] !== undefined && conteo[v.varianteId] !== ''" class="block text-sm font-bold" :class="diferenciaConteo(v) < 0 ? 'text-red-600' : diferenciaConteo(v) > 0 ? 'text-green-600' : 'text-slate-500'">{{ diferenciaConteo(v) < 0 ? 'No se puede bajar: avise a la administración' : diferenciaConteo(v) > 0 ? `Se suman ${diferenciaConteo(v)}` : 'Igual al sistema' }}</span>
+                <span v-if="conteo[v.varianteId] !== undefined && conteo[v.varianteId] !== ''" class="block text-sm font-bold" :class="diferenciaConteo(v) < 0 ? 'text-red-600' : diferenciaConteo(v) > 0 ? 'text-green-600' : 'text-slate-500'">{{ diferenciaConteo(v) < 0 ? `Se restan ${-diferenciaConteo(v)}` : diferenciaConteo(v) > 0 ? `Se suman ${diferenciaConteo(v)}` : 'Igual al sistema' }}</span>
               </span>
             </li>
             <li v-if="!invFilas.length" class="py-4 text-lg text-slate-600">No hay productos con esas condiciones.</li>
           </ul>
           <template v-if="!contando">
-            <button type="button" class="mt-4 w-full rounded-2xl bg-blue-600 py-4 text-xl font-extrabold text-white hover:bg-blue-700" @click="empezarConteo">CONTAR INVENTARIO</button>
+            <button v-if="puedeInventario" type="button" class="mt-4 w-full rounded-2xl bg-blue-600 py-4 text-xl font-extrabold text-white hover:bg-blue-700" @click="empezarConteo">CONTAR INVENTARIO</button>
             <button type="button" class="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-slate-800 py-3 text-lg font-extrabold text-white hover:bg-slate-900 disabled:bg-slate-300" :disabled="!invFilas.length" @click="exportarInventario"><Download class="size-5" /> Descargar inventario (CSV)</button>
-            <button type="button" class="mt-2 w-full rounded-2xl border-2 border-slate-300 py-3 text-lg font-bold hover:bg-slate-100" @click="descargarCatalogo">Actualizar existencias</button>
+            <button type="button" class="mt-2 w-full rounded-2xl border-2 border-slate-300 py-3 text-lg font-bold hover:bg-slate-100" @click="descargarCatalogo(true)">Actualizar existencias</button>
+            <p v-if="pos.avisoExistencias" class="mt-2 rounded-xl bg-slate-100 px-4 py-2 text-center text-base font-semibold text-slate-800">{{ pos.avisoExistencias }}</p>
           </template>
           <template v-else>
-            <input v-model="documentoConteo" type="text" maxlength="60" placeholder="Número de orden o factura que respalda la entrada (obligatorio)" class="input mt-4" />
-            <input v-model="notaConteo" type="text" maxlength="300" placeholder="Motivo del conteo (obligatorio)" class="input mt-2" />
+            <input v-model="notaConteo" type="text" maxlength="300" placeholder="Motivo del ajuste (obligatorio): conteo del estante, mercadería dañada…" class="input mt-4" />
             <p v-if="errorConteo" class="mt-2 rounded-xl bg-red-100 px-4 py-3 text-base font-bold text-red-700">{{ errorConteo }}</p>
-            <button type="button" class="mt-3 w-full rounded-2xl bg-green-600 py-4 text-xl font-extrabold text-white hover:bg-green-700 disabled:bg-slate-300" :disabled="guardandoConteo || !conteoValido" @click="guardarElConteo">{{ guardandoConteo ? 'Guardando…' : `GUARDAR CONTEO (+${paresConteo} pares)` }}</button>
+            <button type="button" class="mt-3 w-full rounded-2xl bg-green-600 py-4 text-xl font-extrabold text-white hover:bg-green-700 disabled:bg-slate-300" :disabled="guardandoConteo || !conteoValido" @click="guardarElConteo">{{ guardandoConteo ? 'Guardando…' : `GUARDAR AJUSTE (${paresSuben ? `+${paresSuben}` : ''}${paresSuben && paresBajan ? ' ' : ''}${paresBajan ? `−${paresBajan}` : ''} pares)` }}</button>
             <button type="button" class="mt-2 w-full rounded-2xl border-2 border-slate-300 py-3 text-lg font-bold hover:bg-slate-100" @click="contando = false">Cancelar el conteo</button>
           </template>
         </template>
@@ -1536,7 +1554,7 @@ watch(
             <li v-if="!alertasLocales.length" class="py-4 text-lg text-green-700">Todo en orden: ningún producto se está acabando.</li>
           </ul>
           <button v-if="alertasLocales.length" type="button" class="mt-4 w-full rounded-2xl bg-blue-600 py-4 text-xl font-extrabold text-white hover:bg-blue-700" @click="panel = ''; pidiendo = true">PEDIR MERCADERÍA</button>
-          <button type="button" class="mt-2 w-full rounded-2xl border-2 border-slate-300 py-3 text-lg font-bold hover:bg-slate-100" @click="descargarCatalogo">Actualizar existencias</button>
+          <button type="button" class="mt-2 w-full rounded-2xl border-2 border-slate-300 py-3 text-lg font-bold hover:bg-slate-100" @click="descargarCatalogo(true)">Actualizar existencias</button>
           <button v-if="!auth.esEncargadoTienda" type="button" class="mt-2 w-full text-sm text-slate-500 underline" @click="cambiar">Cambiar la tienda de esta terminal</button>
         </template>
 
@@ -1567,6 +1585,7 @@ watch(
         <NotaCreditoPos v-else-if="notaImpresion" :nota="notaImpresion" :reimpresion="esReimpresion" />
         <CierrePos v-else-if="cierreImpresion" :cierre="cierreImpresion" />
         <ListaDiaPos v-else-if="listaDiaImpresion" :lista="listaDiaImpresion" />
+        <LibroDiarioPos v-else-if="libroImpresion" :libro="libroImpresion" />
       </div>
     </Teleport>
   </div>

@@ -7,8 +7,8 @@ import { fechaArchivo } from './csv.js';
 const VERSION = 1;
 
 export async function armarRespaldo(tienda) {
-  const [ventas, cajas, ordenes, recepciones, ajustes] = await Promise.all([dbAll('ventas'), dbAll('cajas'), dbAll('ordenes'), dbGet('kv', 'recepciones'), dbGet('kv', 'ajustes')]);
-  return { tipo: 'respaldo-pos-conejo-blanco', version: VERSION, generadoEn: new Date().toISOString(), tienda: tienda ? { id: tienda.id, nombre: tienda.nombre, codigo: tienda.codigo } : null, ventas, cajas, ordenes, recepciones: recepciones ?? [], ajustes: ajustes ?? [] };
+  const [ventas, cajas, ordenes, recepciones, ajustes, entradas] = await Promise.all([dbAll('ventas'), dbAll('cajas'), dbAll('ordenes'), dbGet('kv', 'recepciones'), dbGet('kv', 'ajustes'), dbGet('kv', 'entradas')]);
+  return { tipo: 'respaldo-pos-conejo-blanco', version: VERSION, generadoEn: new Date().toISOString(), tienda: tienda ? { id: tienda.id, nombre: tienda.nombre, codigo: tienda.codigo } : null, ventas, cajas, ordenes, recepciones: recepciones ?? [], ajustes: ajustes ?? [], entradas: entradas ?? [] };
 }
 
 export async function descargarRespaldo(tienda) {
@@ -39,7 +39,7 @@ export async function restaurarRespaldo(texto) {
     throw new Error('El archivo no es un respaldo válido.');
   }
   if (datos?.tipo !== 'respaldo-pos-conejo-blanco' || !Array.isArray(datos.ventas) || !Array.isArray(datos.cajas)) throw new Error('El archivo no es un respaldo de la caja.');
-  const [ventas, cajas, ordenes, recepciones, ajustes] = await Promise.all([dbAll('ventas'), dbAll('cajas'), dbAll('ordenes'), dbGet('kv', 'recepciones'), dbGet('kv', 'ajustes')]);
+  const [ventas, cajas, ordenes, recepciones, ajustes, entradas] = await Promise.all([dbAll('ventas'), dbAll('cajas'), dbAll('ordenes'), dbGet('kv', 'recepciones'), dbGet('kv', 'ajustes'), dbGet('kv', 'entradas')]);
   const tiene = (lista, id) => lista.some((x) => x.id === id);
   let nuevos = 0;
   for (const v of datos.ventas) if (v?.id && Array.isArray(v.lineas) && !tiene(ventas, v.id)) { await dbPut('ventas', v); nuevos += 1; }
@@ -49,8 +49,11 @@ export async function restaurarRespaldo(texto) {
   for (const r of datos.recepciones ?? []) if (r?.ordenId && Array.isArray(r.lineas) && !recs.some((x) => x.ordenId === r.ordenId)) { recs.push({ ...r, rechazada: false, error: '' }); nuevos += 1; }
   const ajs = [...(ajustes ?? [])];
   for (const a of datos.ajustes ?? []) if (a?.id && Array.isArray(a.lineas) && !ajs.some((x) => x.id === a.id)) { ajs.push({ ...a, rechazada: false, error: '' }); nuevos += 1; }
+  const ents = [...(entradas ?? [])];
+  for (const e of datos.entradas ?? []) if (e?.id && Array.isArray(e.lineas) && !ents.some((x) => x.id === e.id)) { ents.push({ ...e, rechazada: false, error: '' }); nuevos += 1; }
   await dbPut('kv', recs, 'recepciones');
   await dbPut('kv', ajs, 'ajustes');
+  await dbPut('kv', ents, 'entradas');
   return nuevos;
 }
 

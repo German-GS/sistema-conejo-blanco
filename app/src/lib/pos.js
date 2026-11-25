@@ -12,6 +12,7 @@ export const pos = reactive({
   listo: false,
   error: '',
   tienda: null, // { id, nombre, codigo }
+  avisoExistencias: '', // resultado del último «Actualizar existencias» (se ve en la caja)
   catalogo: null, // { variantes, encabezado, generadoEn }
   stockServidor: {}, // varianteId -> { stock, minimo } según el último dato del servidor
   ultimoNumero: 0,
@@ -21,7 +22,8 @@ export const pos = reactive({
   ordenes: [], // pedidos de reposición hechos en esta terminal
   ordenesRecientes: [], // pedidos de la tienda según el servidor (con su estado)
   recepciones: [], // mercadería aceptada en la tienda que aún no se envió al servidor
-  ajustes: [], // conteos de inventario (solo aumentos) que aún no se enviaron
+  ajustes: [], // ajustes de inventario (suben o bajan) que aún no se enviaron
+  entradas: [], // facturas de compra (entradas de mercadería) que aún no se enviaron o cuya foto falta subir
   ultimoNumeroOrden: 0,
   enLinea: typeof navigator === 'undefined' ? true : navigator.onLine,
   sincronizando: false,
@@ -72,10 +74,14 @@ const recibidoPendiente = computed(() => {
     if (r.rechazada) continue;
     for (const l of r.lineas) m[l.varianteId] = (m[l.varianteId] ?? 0) + l.cantidadRecibida;
   }
-  // Los conteos hechos en la tienda (solo suben) también cuentan desde que se guardan.
+  // Los ajustes de inventario y las facturas de compra hechos en la tienda también cuentan desde que se guardan.
   for (const a of pos.ajustes) {
     if (a.rechazada) continue;
     for (const l of a.lineas) m[l.varianteId] = (m[l.varianteId] ?? 0) + l.cantidad;
+  }
+  for (const e of pos.entradas) {
+    if (e.rechazada || e.enviada) continue;
+    for (const l of e.lineas) m[l.varianteId] = (m[l.varianteId] ?? 0) + l.cantidad;
   }
   return m;
 });
@@ -143,6 +149,7 @@ async function cargarLocal() {
   pos.movimientosCaja = movimientos ?? [];
   pos.recepciones = (await dbGet('kv', 'recepciones')) ?? [];
   pos.ajustes = (await dbGet('kv', 'ajustes')) ?? [];
+  pos.entradas = (await dbGet('kv', 'entradas')) ?? [];
   pos.caja = cajaAbiertaDe(pos.tienda?.id);
 }
 
@@ -250,8 +257,12 @@ export async function cambiarTienda() {
   await dbDelete('kv', 'catalogo');
 }
 
-export async function descargarCatalogo() {
-  if (!pos.tienda || !navigator.onLine || !getToken()) return;
+export async function descargarCatalogo(manual = false) {
+  // Si lo pidió la persona (botón), se le dice qué pasó: en las demás actualizaciones automáticas no se muestra nada.
+  const avisar = (texto) => { if (manual) pos.avisoExistencias = texto; };
+  if (!pos.tienda) return avisar('Esta terminal no tiene tienda asignada.');
+  if (!navigator.onLine) return avisar('Sin internet: las existencias no se pueden actualizar ahora.');
+  if (!getToken()) return avisar('Esta terminal necesita iniciar sesión con internet para actualizar las existencias.');
   try {
     const c = await api.get(`/pos/catalogo/${pos.tienda.id}`);
     pos.catalogo = c;
@@ -262,10 +273,12 @@ export async function descargarCatalogo() {
     pos.ultimoNumeroOrden = Math.max(pos.ultimoNumeroOrden, c.ultimoNumeroOrden ?? 0);
     pos.ordenesRecientes = c.ordenesRecientes ?? [];
     pos.enLinea = true;
+    avisar(`Existencias actualizadas a las ${new Date().toLocaleTimeString('es-CR', { timeZone: 'America/Costa_Rica', hour: '2-digit', minute: '2-digit', hour12: false })}.`);
     await Promise.all([dbPut('kv', JSON.parse(JSON.stringify(c)), 'catalogo'), dbPut('kv', JSON.parse(JSON.stringify(stock)), 'stockServidor'), dbPut('kv', pos.ultimoNumero, 'ultimoNumero'), dbPut('kv', pos.ultimoNumeroOrden, 'ultimoNumeroOrden'), dbPut('kv', JSON.parse(JSON.stringify(pos.ordenesRecientes)), 'ordenesRecientes')]);
   } catch (err) {
     if (err instanceof ApiError && err.status === 0) pos.enLinea = false;
     else pos.avisoSync = err instanceof ApiError ? err.message : 'No se pudo actualizar el catálogo.';
+    avisar(err instanceof ApiError && err.status === 0 ? 'Sin conexión con el servidor: no se pudieron actualizar las existencias.' : `No se pudieron actualizar las existencias: ${err instanceof Error ? err.message : 'error desconocido'}`);
   }
 }
 
@@ -293,6 +306,108 @@ export async function bajarVentasDelDia() {
     if (err instanceof ApiError && err.status === 0) pos.enLinea = false;
   }
 }
+
+// ---- Entradas por factura de compra. Solo suben el inventario de la tienda: no hay asientos, pagos ni cambios al cierre de caja.
+export const entradasPorEnviar = computed(() => pos.entradas.filter((e) => !e.enviada && !e.rechazada));
+export const entradasRechazadas = computed(() => pos.entradas.filter((e) => e.rechazada));
+export const fotosPorSubir = computed(() => pos.entradas.filter((e) => e.enviada && e.foto && !e.fotoSubida));
+export const listarEntradas = () => api.get(`/pos/entradas-factura?ubicacionId=${pos.tienda.id}`);
+export const fotoDeEntrada = (id) => api.get(`/pos/entradas-factura/${id}/foto`);
+
+// Reduce la foto de la factura (lado mayor 1280 px, JPEG) para que pese unos cientos de KB y se guarde y envíe rápido.
+export async function reducirFoto(archivo) {
+  const url = await new Promise((resolve, reject) => {
+    const lector = new FileReader();
+    lector.onload = () => resolve(lector.result);
+    lector.onerror = () => reject(new Error('No se pudo leer la foto.'));
+    lector.readAsDataURL(archivo);
+  });
+  const img = await new Promise((resolve, reject) => {
+    const i = new Image();
+    i.onload = () => resolve(i);
+    i.onerror = () => reject(new Error('La foto no es una imagen válida.'));
+    i.src = url;
+  });
+  let lado = 1280;
+  for (let intento = 0; intento < 4; intento++) {
+    const escala = Math.min(1, lado / Math.max(img.width, img.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.width * escala));
+    canvas.height = Math.max(1, Math.round(img.height * escala));
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    const salida = canvas.toDataURL('image/jpeg', intento < 2 ? 0.65 : 0.5);
+    if (salida.length <= 700_000) return salida;
+    lado = Math.round(lado * 0.75);
+  }
+  throw new Error('La foto es demasiado grande: tómela de nuevo más cerca o con menos detalle.');
+}
+
+const guardarEntradasLocal = () => dbPut('kv', JSON.parse(JSON.stringify(pos.entradas)), 'entradas');
+
+// lineas: [{ varianteId, cantidad }]. Proveedor, número de factura y monto son obligatorios; la foto es opcional (imagen ya reducida).
+export async function guardarEntradaFactura({ proveedor, numeroFactura, monto, fecha, nota, lineas, foto }) {
+  if (!pos.tienda) throw new Error('Esta terminal no tiene tienda asignada.');
+  const prov = String(proveedor ?? '').trim().replace(/\s+/g, ' ');
+  const numero = String(numeroFactura ?? '').trim();
+  const total = Math.round(Number(monto) * 100) / 100;
+  const utiles = (lineas ?? []).filter((l) => Number(l.cantidad) > 0);
+  if (prov.length < 2) throw new Error('Escriba el nombre del proveedor.');
+  if (!numero) throw new Error('Escriba el número de factura.');
+  if (!(total > 0)) throw new Error('Escriba el monto de la factura.');
+  if (!utiles.length) throw new Error('Agregue al menos un producto con sus pares.');
+  const clave = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const repetida = pos.entradas.find((e) => !e.rechazada && clave(e.proveedor) === clave(prov) && clave(e.numeroFactura) === clave(numero) && e.ubicacionId === pos.tienda.id);
+  if (repetida) throw new Error(`La factura ${numero} de ${prov} ya está registrada.`);
+  const porVariante = new Map();
+  for (const l of utiles) porVariante.set(l.varianteId, (porVariante.get(l.varianteId) ?? 0) + Math.round(Number(l.cantidad)));
+  const e = {
+    id: crypto.randomUUID(),
+    ubicacionId: pos.tienda.id,
+    proveedor: prov,
+    numeroFactura: numero,
+    monto: total,
+    fecha: fecha || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Costa_Rica' }),
+    nota: String(nota ?? '').trim(),
+    lineas: [...porVariante].map(([varianteId, cantidad]) => ({ varianteId, cantidad })),
+    foto: foto || '',
+    fotoSubida: false,
+    enviada: false,
+    rechazada: false,
+    error: '',
+  };
+  pos.entradas = [...pos.entradas, e];
+  void registrarActividad('entrada_factura', `Factura ${numero} de ${prov}: +${e.lineas.reduce((s, l) => s + l.cantidad, 0)} pares`);
+  await guardarEntradasLocal();
+  await sincronizar();
+  const rechazada = pos.entradas.find((x) => x.id === e.id && x.rechazada);
+  if (rechazada) {
+    pos.entradas = pos.entradas.filter((x) => x !== rechazada);
+    await guardarEntradasLocal();
+    throw new Error(rechazada.error);
+  }
+}
+
+export async function reintentarEntradas() {
+  for (const e of pos.entradas) e.rechazada = false;
+  await guardarEntradasLocal();
+  await sincronizar();
+}
+
+// Sube las fotos de las entradas que el servidor ya aceptó. Si falla, se reintenta en el siguiente envío.
+async function subirFotosPendientes() {
+  for (const e of fotosPorSubir.value) {
+    try {
+      await api.post(`/pos/entradas-factura/${e.id}/foto`, { foto: e.foto });
+      e.fotoSubida = true;
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 0) return;
+      if (err instanceof ApiError && (err.status === 400 || err.status === 403)) e.fotoSubida = true; // no se va a aceptar nunca: no se reintenta
+    }
+  }
+  pos.entradas = pos.entradas.filter((e) => !(e.enviada && (!e.foto || e.fotoSubida)));
+  await guardarEntradasLocal();
+}
+export const libroDiarioTienda = () => api.get(`/pos/tienda/libro-diario/${pos.tienda.id}`);
 
 export async function guardarImprimirAuto(valor) {
   pos.imprimirAuto = valor;
@@ -574,20 +689,22 @@ export async function recibirOrdenTienda(ordenId, lineas, nota) {
   }
 }
 
-// Conteo de inventario: la tienda solo puede SUBIR la existencia (lo que baja, baja por ventas). lineas: [{ varianteId, cantidad }] con
-// cantidad = pares que se suman. Se guarda aquí, la existencia sube de una vez y se envía cuando hay internet.
+// Ajuste de inventario (conteo): sube o baja la existencia, siempre con motivo. Solo lo puede hacer quien tiene el permiso de inventario.
+// lineas: [{ varianteId, cantidad }] con cantidad = pares que se suman (positivo) o se restan (negativo). Se guarda aquí, la existencia
+// cambia de una vez y se envía cuando hay internet.
 export const ajustesPorEnviar = computed(() => pos.ajustes.filter((a) => !a.rechazada));
 export const ajustesRechazados = computed(() => pos.ajustes.filter((a) => a.rechazada));
 
-export async function guardarConteo(lineas, nota, documento) {
+export async function guardarConteo(lineas, nota) {
   if (!pos.tienda) throw new Error('Esta terminal no tiene tienda asignada.');
-  const utiles = lineas.filter((l) => Number(l.cantidad) > 0);
-  if (!utiles.length) throw new Error('No hay nada que sumar: escriba más pares de los que dice el sistema.');
-  if (String(nota ?? '').trim().length < 3) throw new Error('Anote el motivo del conteo (por ejemplo: «conteo del estante»).');
-  if (String(documento ?? '').trim().length < 3) throw new Error('Escriba el número de la orden o factura que respalda la entrada.');
-  const a = { id: crypto.randomUUID(), ubicacionId: pos.tienda.id, fecha: new Date().toISOString(), lineas: utiles.map((l) => ({ varianteId: l.varianteId, cantidad: Math.round(Number(l.cantidad)) })), documento: String(documento).trim(), nota: String(nota).trim(), rechazada: false, error: '' };
+  const utiles = lineas.filter((l) => Math.round(Number(l.cantidad)) !== 0);
+  if (!utiles.length) throw new Error('No hay nada que cambiar: escriba una cantidad distinta a la que dice el sistema.');
+  if (String(nota ?? '').trim().length < 3) throw new Error('Anote el motivo del ajuste (por ejemplo: «conteo del estante» o «mercadería dañada»).');
+  const a = { id: crypto.randomUUID(), ubicacionId: pos.tienda.id, fecha: new Date().toISOString(), lineas: utiles.map((l) => ({ varianteId: l.varianteId, cantidad: Math.round(Number(l.cantidad)) })), nota: String(nota).trim(), rechazada: false, error: '' };
   pos.ajustes = [...pos.ajustes, a];
-  void registrarActividad('conteo_inventario', `Conteo de inventario: +${a.lineas.reduce((s, l) => s + l.cantidad, 0)} pares en ${a.lineas.length} producto(s) — ${a.nota}`);
+  const suma = a.lineas.filter((l) => l.cantidad > 0).reduce((s, l) => s + l.cantidad, 0);
+  const resta = a.lineas.filter((l) => l.cantidad < 0).reduce((s, l) => s - l.cantidad, 0);
+  void registrarActividad('conteo_inventario', `Ajuste de inventario: ${suma ? `+${suma}` : ''}${suma && resta ? ' ' : ''}${resta ? `−${resta}` : ''} pares en ${a.lineas.length} producto(s) — ${a.nota}`);
   await dbPut('kv', JSON.parse(JSON.stringify(pos.ajustes)), 'ajustes');
   await sincronizar();
   const rechazado = pos.ajustes.find((x) => x.id === a.id && x.rechazada);
@@ -649,12 +766,13 @@ export async function sincronizar() {
   const ordenes = pos.ordenes.filter((o) => !o.enviada && !o.rechazada);
   const recepciones = pos.recepciones.filter((r) => !r.rechazada);
   const ajustes = pos.ajustes.filter((a) => !a.rechazada);
+  const entradas = entradasPorEnviar.value;
   const actividad = await actividadPorEnviar();
-  if (!ventas.length && !cajas.length && !ordenes.length && !recepciones.length && !ajustes.length && !actividad.length) return;
+  if (!ventas.length && !cajas.length && !ordenes.length && !recepciones.length && !ajustes.length && !entradas.length && !fotosPorSubir.value.length && !actividad.length) return;
   pos.sincronizando = true;
   try {
     // Se envía por tienda: lo pendiente de otra tienda (si la terminal cambió de tienda) viaja a la suya.
-    const tiendas = new Set([...ventas, ...cajas, ...ordenes, ...recepciones, ...ajustes, ...actividad].map(tiendaDe));
+    const tiendas = new Set([...ventas, ...cajas, ...ordenes, ...recepciones, ...ajustes, ...entradas, ...actividad].map(tiendaDe));
     for (const ubicacionId of tiendas) {
       const r = await api.post('/pos/sincronizar', {
         ubicacionId,
@@ -662,12 +780,14 @@ export async function sincronizar() {
         cajas: cajas.filter((c) => tiendaDe(c) === ubicacionId).map(cajaParaServidor),
         ordenes: ordenes.filter((o) => tiendaDe(o) === ubicacionId).map(ordenParaServidor),
         recepciones: recepciones.filter((x) => tiendaDe(x) === ubicacionId).map((x) => ({ ordenId: x.ordenId, lineas: x.lineas, nota: x.nota })),
-        ajustes: ajustes.filter((x) => tiendaDe(x) === ubicacionId).map((x) => ({ id: x.id, documento: x.documento, nota: x.nota, lineas: x.lineas })),
+        ajustes: ajustes.filter((x) => tiendaDe(x) === ubicacionId).map((x) => ({ id: x.id, documento: x.documento || undefined, nota: x.nota, lineas: x.lineas })),
+        entradas: entradas.filter((x) => tiendaDe(x) === ubicacionId).map((x) => ({ id: x.id, proveedor: x.proveedor, numeroFactura: x.numeroFactura, fecha: x.fecha, monto: x.monto, nota: x.nota || undefined, lineas: x.lineas })),
         actividad: actividad.filter((x) => tiendaDe(x) === ubicacionId).map(({ ubicacionId: _u, ...e }) => e),
       });
       await quitarActividad(actividad.filter((x) => tiendaDe(x) === ubicacionId).map((x) => x.id));
       await aplicarResultado(r, ubicacionId, cajas.filter((c) => tiendaDe(c) === ubicacionId));
     }
+    await subirFotosPendientes();
     pos.avisoSync = '';
     pos.enLinea = true;
     await depurar();
@@ -706,6 +826,17 @@ async function aplicarResultado(r, ubicacionId, cajasEnviadas) {
     }
   }
   if (r.ajustes?.length) await dbPut('kv', JSON.parse(JSON.stringify(pos.ajustes)), 'ajustes');
+  for (const res of r.entradas ?? []) {
+    const x = pos.entradas.find((q) => q.id === res.id);
+    if (!x) continue;
+    if (res.estado === 'error') {
+      x.rechazada = true;
+      x.error = res.mensaje ?? 'El servidor no aceptó la factura.';
+    } else {
+      x.enviada = true;
+    }
+  }
+  if (r.entradas?.length) await guardarEntradasLocal();
   for (const res of r.ordenes ?? []) {
     const o = pos.ordenes.find((x) => x.id === res.id);
     if (!o) continue;

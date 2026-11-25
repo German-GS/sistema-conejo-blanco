@@ -28,6 +28,8 @@ export enum TipoMovimientoInventario {
   // Punto de venta de la tienda: la venta y su anulación (devolución al stock).
   VENTA_POS = 'venta_pos',
   DEVOLUCION_POS = 'devolucion_pos',
+  // Compra de mercadería a un proveedor externo, registrada desde la tienda (entra con su costo).
+  COMPRA_PROVEEDOR = 'compra_proveedor',
 
   AJUSTE_CONTEO = 'ajuste_conteo',
   AJUSTE_MERMA = 'ajuste_merma',

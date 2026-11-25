@@ -14,9 +14,10 @@ import { OrdenesTiendaService } from './ordenes-tienda.service.js';
 import { PruebasPosService } from './pruebas-pos.service.js';
 import { PerfilesTiendaService } from './perfiles-tienda.service.js';
 import { NotasCreditoTiendaService } from './notas-credito-tienda.service.js';
+import { EntradasFacturaService } from './entradas-factura.service.js';
 import { Req } from '@nestjs/common';
 import type { Request } from 'express';
-import { CrearNotaCreditoPosDto, RegistrarClientePosDto, RegistrarProveedorPosDto, ActualizarPerfilTiendaDto, ActualizarPosConfigDto, AnularPosVentaDto, EstadoOrdenDto, NotaOrdenDto, RecibirTiendaDto, RevisarOrdenDto, SincronizarPosDto } from './dto/pos.dto.js';
+import { CrearNotaCreditoPosDto, RegistrarClientePosDto, RegistrarProveedorPosDto, ActualizarPerfilTiendaDto, ActualizarPosConfigDto, AnularPosVentaDto, EstadoOrdenDto, NotaOrdenDto, RecibirTiendaDto, RevisarOrdenDto, SincronizarPosDto, SubirFotoEntradaDto } from './dto/pos.dto.js';
 
 @Modulo('pos')
 @Controller('pos')
@@ -28,6 +29,7 @@ export class PosController {
     private readonly pruebas: PruebasPosService,
     private readonly perfiles: PerfilesTiendaService,
     private readonly notasCredito: NotasCreditoTiendaService,
+    private readonly entradasFactura: EntradasFacturaService,
   ) {}
 
   // ---- Terminal de la tienda (cajero, gerencia y administrador del sistema)
@@ -44,6 +46,36 @@ export class PosController {
   @RequireRole(Rol.ENCARGADO_TIENDA, Rol.ADMINISTRACION)
   catalogo(@Param('ubicacionId', ParseUUIDPipe) ubicacionId: string, @CurrentUser() usuario: UsuarioAutenticado) {
     return this.pos.catalogo(usuario, ubicacionId);
+  }
+
+  // Entradas de mercadería por factura de compra (solo con el permiso de inventario de las tiendas; el servicio lo comprueba).
+  @Get('entradas-factura')
+  @UseGuards(RolesGuard)
+  @RequireRole(Rol.ENCARGADO_TIENDA, Rol.ADMINISTRACION)
+  listarEntradas(@Query('ubicacionId', ParseUUIDPipe) ubicacionId: string, @CurrentUser() usuario: UsuarioAutenticado) {
+    return this.entradasFactura.listar(usuario, ubicacionId);
+  }
+
+  @Post('entradas-factura/:id/foto')
+  @UseGuards(RolesGuard)
+  @RequireRole(Rol.ENCARGADO_TIENDA, Rol.ADMINISTRACION)
+  subirFotoEntrada(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SubirFotoEntradaDto, @CurrentUser() usuario: UsuarioAutenticado) {
+    return this.entradasFactura.guardarFoto(usuario, id, dto.foto);
+  }
+
+  @Get('entradas-factura/:id/foto')
+  @UseGuards(RolesGuard)
+  @RequireRole(Rol.ENCARGADO_TIENDA, Rol.ADMINISTRACION)
+  fotoEntrada(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() usuario: UsuarioAutenticado) {
+    return this.entradasFactura.foto(usuario, id);
+  }
+
+  // Libro diario de la caja abierta de la tienda (sus ventas y asientos), para el sobre al cerrar.
+  @Get('tienda/libro-diario/:ubicacionId')
+  @UseGuards(RolesGuard)
+  @RequireRole(Rol.ENCARGADO_TIENDA, Rol.ADMINISTRACION)
+  libroDiarioTienda(@Param('ubicacionId', ParseUUIDPipe) ubicacionId: string, @CurrentUser() usuario: UsuarioAutenticado) {
+    return this.pos.libroDiarioTienda(usuario, ubicacionId);
   }
 
   // Ventas de un día de la tienda (todas las cajas): la caja las baja para su lista del día.

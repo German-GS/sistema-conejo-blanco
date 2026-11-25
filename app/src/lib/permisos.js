@@ -23,6 +23,7 @@ export const PERMISOS = [
   { valor: 'contabilidad.cierres', etiqueta: 'Hacer los cierres mensual y fiscal' },
   { valor: 'pos.ver', etiqueta: 'Ver el punto de venta: ventas, cajas y alertas de las tiendas' },
   { valor: 'pos.gestionar', etiqueta: 'Gestionar el punto de venta: anular ventas y configurarlo' },
+  { valor: 'pos.inventario', etiqueta: 'Cambiar el inventario de las tiendas desde la caja: entradas por factura de compra y ajustes (suben y bajan)' },
   { valor: 'configuracion.gestionar', etiqueta: 'Configuración de la empresa: descuentos, datos de factura, cuentas bancarias, bodegas' },
 ];
 
@@ -33,7 +34,7 @@ export const AMBITOS = [
   { titulo: 'Facturación y cobros', valores: ['facturacion.gestionar', 'cuentas_por_cobrar.gestionar'] },
   { titulo: 'Contabilidad', valores: ['contabilidad.ver', 'contabilidad.gestionar', 'contabilidad.cierres'] },
   { titulo: 'Planilla', valores: ['planilla.ver', 'planilla.gestionar'] },
-  { titulo: 'Tiendas (POS)', valores: ['pos.ver', 'pos.gestionar'] },
+  { titulo: 'Tiendas (POS)', valores: ['pos.ver', 'pos.gestionar', 'pos.inventario'] },
   { titulo: 'Empresa', valores: ['configuracion.gestionar'] },
 ];
 

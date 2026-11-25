@@ -32,6 +32,9 @@ export enum Permiso {
   // Punto de venta de las tiendas: `ver` = ventas, cajas y alertas; `gestionar` = anular ventas y configurar el POS.
   POS_VER = 'pos.ver',
   POS_GESTIONAR = 'pos.gestionar',
+  // Cambiar el inventario de las tiendas desde la caja: entradas por factura de compra y ajustes (suben o bajan). Se concede
+  // de forma individual (hoy a la administradora de las tiendas); ningún perfil lo trae por defecto, salvo la gerencia.
+  POS_INVENTARIO = 'pos.inventario',
 
   // Datos de la empresa: tope de descuentos, encabezado de facturas y logo, cuentas bancarias, bodegas.
   CONFIGURACION_GESTIONAR = 'configuracion.gestionar',

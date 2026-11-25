@@ -263,6 +263,13 @@ export class SincronizarPosDto {
 
   @IsOptional()
   @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => PosEntradaFacturaDto)
+  entradas?: PosEntradaFacturaDto[];
+
+  @IsOptional()
+  @IsArray()
   @ArrayMaxSize(500)
   @ValidateNested({ each: true })
   @Type(() => PosActividadDto)
@@ -350,20 +357,19 @@ export class AjusteLineaDto {
   @IsUUID()
   varianteId: string;
 
-  // Solo aumentos: pares que se suman a la existencia de la tienda (nunca se puede bajar desde la tienda).
+  // Pares que se suman (positivo) o se restan (negativo) a la existencia de la tienda. Solo con el permiso de inventario.
   @IsInt()
-  @Min(1)
+  @Min(-100000)
   @Max(100000)
   cantidad: number;
 }
 
-// Conteo de inventario hecho en la tienda (puede venir de cuando no había internet). Solo suma.
+// Ajuste de inventario hecho en la tienda (puede venir de cuando no había internet). Suma o resta, siempre con motivo.
 export class PosAjusteDto {
   @IsUUID()
   id: string;
 
-  // Número de la orden o factura que respalda la entrada. Se exige en el servicio, conteo por conteo, para que un conteo
-  // sin respaldo no bloquee el envío de todo lo demás de la terminal.
+  // Ya no se exige: las facturas de compra tienen su propia entrada (PosEntradaFacturaDto). Se acepta por las terminales viejas.
   @IsOptional()
   @IsString()
   @MaxLength(60)
@@ -380,6 +386,59 @@ export class PosAjusteDto {
   @ValidateNested({ each: true })
   @Type(() => AjusteLineaDto)
   lineas: AjusteLineaDto[];
+}
+
+export class EntradaFacturaLineaDto {
+  @IsUUID()
+  varianteId: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(100000)
+  cantidad: number;
+}
+
+// Factura de compra de mercadería que entra a la tienda. Solo sube el inventario: sin asientos, pagos ni cierre de caja.
+export class PosEntradaFacturaDto {
+  @IsUUID()
+  id: string;
+
+  @IsString()
+  @MinLength(2)
+  @MaxLength(120)
+  proveedor: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(60)
+  numeroFactura: string;
+
+  @IsDateString()
+  fecha: string;
+
+  // Total de la factura, solo como referencia.
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @Max(1_000_000_000)
+  monto: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  nota?: string;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(300)
+  @ValidateNested({ each: true })
+  @Type(() => EntradaFacturaLineaDto)
+  lineas: EntradaFacturaLineaDto[];
+}
+
+export class SubirFotoEntradaDto {
+  @IsString()
+  @MaxLength(900000)
+  foto: string;
 }
 
 export class EstadoOrdenDto {

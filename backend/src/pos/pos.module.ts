@@ -1,3 +1,5 @@
+import { EntradasFacturaService } from './entradas-factura.service.js';
+import { EntradaFacturaTienda, EntradaFacturaTiendaLinea } from './entradas-factura.entities.js';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { PosVenta } from './pos-venta.entity.js';
@@ -32,8 +34,8 @@ import { NotasCreditoTiendaService } from './notas-credito-tienda.service.js';
 import { PosNotaCredito, PosNotaCreditoLinea } from './notas-credito-tienda.entities.js';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([PosVenta, PosVentaLinea, PosPago, PosCaja, PosConfiguracion, OrdenTienda, OrdenTiendaLinea, OrdenTiendaEvento, PosTiendaPerfil, Ubicacion, Usuario, TiendaAsiento, TiendaAsientoLinea, PosGasto, PosDeposito, CuentaBancaria, PosNotaCredito, PosNotaCreditoLinea]), InventarioModule, ContabilidadModule, ConfiguracionModule, TraspasosModule, ClientesModule, ProveedoresModule],
-  providers: [PosService, OrdenesTiendaService, PruebasPosService, EspejoPruebaService, AjustesTiendaService, PerfilesTiendaService, LibroTiendaService, NotasCreditoTiendaService],
+  imports: [TypeOrmModule.forFeature([EntradaFacturaTienda, EntradaFacturaTiendaLinea, PosVenta, PosVentaLinea, PosPago, PosCaja, PosConfiguracion, OrdenTienda, OrdenTiendaLinea, OrdenTiendaEvento, PosTiendaPerfil, Ubicacion, Usuario, TiendaAsiento, TiendaAsientoLinea, PosGasto, PosDeposito, CuentaBancaria, PosNotaCredito, PosNotaCreditoLinea]), InventarioModule, ContabilidadModule, ConfiguracionModule, TraspasosModule, ClientesModule, ProveedoresModule],
+  providers: [EntradasFacturaService, PosService, OrdenesTiendaService, PruebasPosService, EspejoPruebaService, AjustesTiendaService, PerfilesTiendaService, LibroTiendaService, NotasCreditoTiendaService],
   controllers: [PosController, LibroTiendaController],
   exports: [PosService],
 })

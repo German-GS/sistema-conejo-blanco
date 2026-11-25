@@ -7,6 +7,15 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.36.0 — 25 nov 2026 — Entrada de mercadería por factura, permiso de inventario y libro diario de la caja
+- **Entrada por factura de compra.** En Inventario de la caja, «Registrar factura de compra»: proveedor, número de factura y monto (obligatorios), fecha, productos con sus pares y foto de la factura (opcional). La mercadería sube el inventario de la tienda de una vez, también sin internet, y se envía sola al sincronizar. No genera asientos, no toca bancos ni el cierre de caja; el monto es solo una referencia. No deja registrar dos veces la misma factura del mismo proveedor. La foto se reduce y se sube aparte, para no frenar el envío de las ventas.
+- **Solo quien tiene el permiso cambia el inventario.** Nuevo permiso «Cambiar el inventario de las tiendas desde la caja», que se concede en Accesos → Permisos de la cuenta de caja. Sin él, el inventario de la caja queda en solo lectura y el servidor rechaza cualquier cambio. La gerencia lo tiene siempre.
+- **Ajustes que suben y bajan.** El conteo de inventario ahora puede subir o bajar la existencia (nunca por debajo de cero), pide motivo y ya no pide número de factura. Queda en el kardex y en la bitácora (acciones nuevas: ajuste de inventario y entrada por factura).
+- **Libro diario de la caja abierta.** Muestra y imprime (80 mm) las ventas de la caja abierta, el efectivo que debe haber y sus asientos, para acompañar el sobre del cierre.
+- **«Actualizar existencias»** ahora muestra un aviso con el resultado en vez de no mostrar nada.
+- **Respaldo de la caja:** incluye también las facturas de compra por enviar.
+- **Nota técnica (antes de activar):** con respaldo, agregar `compra_proveedor` al tipo de movimientos de inventario (`ALTER TYPE`). Las tablas nuevas (`entradas_factura_tienda` y sus líneas) las crea el servidor al arrancar. El servidor acepta cuerpos JSON de hasta 1 MB (antes 100 KB) por la foto.
+
 ## 1.35.2 — 24 nov 2026 — Lista del día impresa y ventas de todas las cajas en la lista del día
 - **Imprimir la lista del día.** En Ventas → Ventas del día, el botón «Imprimir lista del día» saca en 80 mm lo que se vendió ese día en la tienda, consolidado por código y color, con pares y monto, y los totales. Solo incluye mercadería (sin gastos ni movimientos de caja).
 - **Ventas de todas las cajas.** La lista del día incluye las ventas que se hicieron en otra caja o en otra computadora de la tienda. La computadora las baja al abrir y cada dos minutos, sin duplicarlas.

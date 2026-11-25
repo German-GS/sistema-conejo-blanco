@@ -18,8 +18,9 @@ export interface ResultadoAjusteSync {
   mensaje?: string;
 }
 
-// Conteo de inventario en la tienda: la tienda solo puede SUBIR su existencia (lo que baja, baja por ventas). Cada conteo queda en el
-// kardex y en la bitácora (visible para el administrador del sistema). No genera asiento contable.
+// Ajuste de inventario en la tienda (conteo físico): sube o baja la existencia, siempre con motivo, y solo lo puede hacer quien tiene el
+// permiso de inventario de las tiendas. Cada ajuste queda en el kardex y en la bitácora (visible para el administrador del sistema).
+// No genera asiento contable ni toca el cierre de caja.
 @Injectable()
 export class AjustesTiendaService {
   private readonly logger = new Logger(AjustesTiendaService.name);
@@ -30,9 +31,10 @@ export class AjustesTiendaService {
     private readonly bitacora: BitacoraService,
   ) {}
 
-  async guardar(tienda: Ubicacion, usuarioId: string, a: PosAjusteDto): Promise<ResultadoAjusteSync> {
+  async guardar(tienda: Ubicacion, usuarioId: string, a: PosAjusteDto, puede: boolean): Promise<ResultadoAjusteSync> {
     try {
-      if (!a.documento || a.documento.trim().length < 3) throw new Error('Falta el número de la orden o factura que respalda la entrada.');
+      if (!puede) throw new Error('Su cuenta no tiene permiso para cambiar el inventario de la tienda.');
+      if (a.lineas.some((l) => !l.cantidad)) throw new Error('Un renglón del ajuste no cambia nada.');
       const detalle = await this.dataSource.transaction(async (manager) => {
         // Si ya se recibió (reintento por una respuesta perdida) no se suma otra vez.
         if (await manager.exists(MovimientoInventario, { where: { referenciaTipo: REFERENCIA, referenciaId: a.id } })) return null;
@@ -50,18 +52,18 @@ export class AjustesTiendaService {
             referenciaId: a.id,
             creadoPorId: usuarioId,
           });
-          partes.push(`${variante.producto.codigo} ${variante.color} +${l.cantidad} (${antes}→${antes + l.cantidad})`);
+          partes.push(`${variante.producto.codigo} ${variante.color} ${l.cantidad > 0 ? '+' : ''}${l.cantidad} (${antes}→${antes + l.cantidad})`);
         }
         return partes.join('; ');
       });
       if (detalle === null) return { id: a.id, estado: 'duplicada' };
       const usuario = await this.dataSource.getRepository(Usuario).findOne({ where: { id: usuarioId }, select: { id: true, email: true } });
       await this.bitacora.registrar({
-        accion: 'inventario_tienda_aumentado',
+        accion: a.lineas.some((l) => l.cantidad < 0) ? 'inventario_tienda_ajustado' : 'inventario_tienda_aumentado',
         usuarioId,
         usuarioEmail: usuario?.email ?? '',
         objetivo: tienda.nombre,
-        detalle: `Orden o factura ${a.documento.trim()} — ${a.nota.trim()}: ${detalle}`.slice(0, 500),
+        detalle: `${a.nota.trim()}: ${detalle}`.slice(0, 500),
       });
       return { id: a.id, estado: 'ok' };
     } catch (err) {

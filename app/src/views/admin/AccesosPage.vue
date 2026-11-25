@@ -132,7 +132,9 @@ const seleccion = ref(new Set());
 const guardandoPermisos = ref(false);
 const errorPermisos = ref('');
 // Todas las cuentas del negocio tienen permisos asignables; el vendedor usa su propia pantalla y el sistema siempre tiene todo.
-const admitePermisos = (u) => u.rol !== 'vendedor' && u.rol !== 'encargado_tienda' && u.rol !== 'sistema';
+// El encargado de tienda solo usa la caja: lo único que se le puede dar es el permiso de cambiar el inventario de las tiendas.
+const admitePermisos = (u) => u.rol !== 'vendedor' && u.rol !== 'sistema';
+const ambitosDe = (u) => (u.rol === 'encargado_tienda' ? AMBITOS.map((a) => ({ ...a, valores: a.valores.filter((v) => v === 'pos.inventario') })).filter((a) => a.valores.length) : AMBITOS);
 const etiquetaPermiso = (valor) => PERMISOS.find((p) => p.valor === valor)?.etiqueta ?? valor;
 
 function abrirPermisos(u) {
@@ -192,6 +194,8 @@ const ACCIONES = {
   analisis_enlace_revocado: 'Clave de datos (Power BI) revocada',
   asiento_eliminado: 'Asiento borrado (venta o pedido convertido en prueba)',
   inventario_tienda_aumentado: 'Conteo de inventario en tienda (aumento)',
+  inventario_tienda_ajustado: 'Ajuste de inventario en tienda (baja)',
+  inventario_tienda_factura: 'Entrada de mercadería por factura de compra',
 };
 const eventos = ref([]);
 const filtro = reactive({ accion: '', texto: '' });
@@ -337,7 +341,7 @@ const esFallo = (a) => ['login_fallido', 'login_bloqueado', 'cuenta_bloqueada', 
 
           <div v-if="editandoPermisosId === u.id" class="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
             <p class="mb-3 text-sm text-slate-600">Qué funciones tiene {{ u.nombre }} — parte del perfil "{{ etiquetaRol(u.rol) }}", ajustado acá si hace falta.</p>
-            <div v-for="a in AMBITOS" :key="a.titulo" class="mb-3">
+            <div v-for="a in ambitosDe(u)" :key="a.titulo" class="mb-3">
               <p class="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{{ a.titulo }}</p>
               <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <label v-for="v in a.valores" :key="v" class="flex items-start gap-2 text-sm text-slate-700">
