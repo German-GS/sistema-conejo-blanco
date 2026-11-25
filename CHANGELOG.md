@@ -7,6 +7,17 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.38.0 — 25 nov 2026 — Análisis de ventas de las tiendas (panel de administración)
+- **Pestaña nueva «Análisis» en el Panel de tiendas.** Solo existe en el panel de administración (no aparece en la caja) y la ve quien tiene el permiso de ver el panel de tiendas.
+- **Filtros:** rango de fechas con atajos (hoy, 7 días, 30 días, este mes, mes anterior, 3 meses, este año, todo), tienda, producto (por código o nombre) y precio con que se vendió (normal, promoción o mayorista).
+- **Indicadores con comparación contra el período anterior del mismo largo:** ventas, pares, tiquetes, ticket promedio, pares por tiquete, precio promedio por par y utilidad bruta.
+- **Ranking de productos** por monto vendido, volumen (pares), cantidad de tiquetes, utilidad o margen, de los de más arriba o de los de más abajo, por producto o por producto y color, con gráfico, tabla, porcentaje del total y descarga en CSV.
+- **Cuándo se vende:** evolución por día, semana o mes, por hora del día y por día de la semana, en ventas, pares o tiquetes.
+- **Desgloses** por tienda, cajero, precio con que se vendió y forma de pago.
+- **Mercadería de tienda sin ventas en el período:** productos que están en una tienda y que en esa tienda no se vendieron en las fechas elegidas, un renglón por tienda y con la fecha de su última venta ahí. Está rotulado como inventario de tiendas y nunca incluye la bodega ni la fábrica.
+- Solo cuenta lo cobrado en caja: no incluye tiquetes anulados ni de prueba. Las notas de crédito se muestran aparte y no se restan de las ventas. La utilidad usa el costo guardado al vender; las líneas sin costo se avisan.
+- **Nota técnica:** ruta nueva `GET /pos/analisis` (permiso `pos.ver`, solo lectura). No cambia la base de datos.
+
 ## 1.37.0 — 25 nov 2026 — Caja de prueba individual y borrado completo de lo que genera una prueba
 - **Caja de prueba individual.** El administrador del sistema puede abrir una caja de prueba desde «Abrir caja» → «Abrir caja de prueba». Solo esa caja trabaja con la copia de prueba del inventario; las demás cajas siguen viendo y vendiendo lo real, sin cambios. Mientras está abierta se ve un aviso amarillo y un botón «Caja de prueba · terminar y borrar». Necesita internet para empezar y para terminar.
 - **Al terminarla se borra todo.** La caja, sus ventas, los pedidos y facturas de compra hechos con productos de la copia, las existencias de la copia (de esa tienda, si no queda otra prueba), los asientos que hubiera dejado y lo que la terminal anotó en el registro de actividad mientras estuvo abierta. Lo real y las demás cajas no se tocan.
