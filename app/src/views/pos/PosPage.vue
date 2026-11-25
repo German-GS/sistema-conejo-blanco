@@ -13,7 +13,7 @@ import { useAuthStore } from '../../stores/auth.js';
 import { api, ApiError } from '../../lib/api.js';
 import { formatearColones, formatearFechaHora } from '../../lib/format.js';
 import {
-  cuentaVenta, abrirCaja, alertasLocales, buscar, buscarExacto, cambiarTienda, esVendible, cerrarCaja, cobrar, descargarCatalogo, detenerPos, efectivoEsperado, elegirTienda, movimientosDeCaja, registrarMovimiento, registrarClienteCaja, registrarProveedorCaja, buscarTiqueteNota, crearNotaCredito,
+  cuentaVenta, abrirCaja, terminarCajaPrueba, alertasLocales, buscar, buscarExacto, cambiarTienda, esVendible, cerrarCaja, cobrar, descargarCatalogo, detenerPos, efectivoEsperado, elegirTienda, movimientosDeCaja, registrarMovimiento, registrarClienteCaja, registrarProveedorCaja, buscarTiqueteNota, crearNotaCredito,
   BILLETES, MONEDAS, OTROS_MEDIOS, totalesDeCierre, guardarDosCopiasTarjeta, guardarImprimirAuto, redondearTotal, iniciarPos, minimoDe, ajustesPorEnviar, ajustesRechazados, desdeUltimoRespaldo, entradasPorEnviar, entradasRechazadas, reintentarEntradas, guardarConteo, respaldar, restaurar, reintentarAjustes, recepcionPendiente, recepcionesPorEnviar, recepcionesRechazadas, reintentarRecepciones, numeroTexto, pendientes, pos, rechazadas, reintentarRechazadas, resumenTurno, sincronizar, stockDe, sugerenciasPedido, ordenesPendientes,
 } from '../../lib/pos.js';
 import { listaEsperada, NOMBRE_LISTA, pisoRebajo, precioDeLista, PROMO_MINIMO_PARES_POR_DEFECTO } from '../../lib/precios-pos.js';
@@ -31,20 +31,46 @@ const router = useRouter();
 const cajero = computed(() => ({ id: auth.usuario.id, nombre: auth.usuario.nombre }));
 const ETIQUETA_ROL = { encargado_tienda: 'Encargado de tienda', administracion: 'Administración', gerente_general: 'Gerente general', sistema: 'Administrador del sistema' };
 
-// Solo el administrador del sistema: enciende o apaga el modo de prueba sin salir de la caja y baja el catálogo de nuevo.
+// Solo el administrador del sistema. Para practicar sin molestar a nadie se usa una CAJA DE PRUEBA: solo esa caja trabaja con la copia del
+// inventario y las demás siguen vendiendo lo real. El modo de prueba general (todas las cajas) se enciende desde el panel; aquí solo se apaga.
 const cambiandoPrueba = ref(false);
 async function alternarModoPrueba() {
-  const encender = !pos.catalogo?.modoPrueba;
-  const texto = encender
-    ? '¿Encender el modo de prueba? Se hace una copia del inventario de las tiendas y la caja muestra solo esa copia (nada de lo que se haga es real). Mientras esté encendido no se puede vender mercadería real.'
-    : '¿Apagar el modo de prueba? Se borra la copia del inventario y TODO lo que se hizo con ella (ventas de práctica, pedidos, existencias). Lo real no se toca.';
-  if (!(await confirmar(texto, { aceptar: encender ? 'Sí, encender' : 'Sí, apagar y borrar la copia', peligro: !encender }))) return;
+  const texto = '¿Apagar el modo de prueba de TODAS las cajas? Se borra la copia del inventario y TODO lo que se hizo con ella: ventas de práctica, pedidos, existencias, cajas de prueba y sus asientos. Lo real no se toca.';
+  if (!(await confirmar(texto, { aceptar: 'Sí, apagar y borrar todo', peligro: true }))) return;
   cambiandoPrueba.value = true;
   try {
-    await api.patch('/pos/configuracion', { modoPrueba: !pos.catalogo?.modoPrueba });
+    await api.patch('/pos/configuracion', { modoPrueba: false });
     await descargarCatalogo();
   } catch (err) {
     avisar(err instanceof ApiError ? err.message : 'No se pudo cambiar el modo de prueba.');
+  } finally {
+    cambiandoPrueba.value = false;
+  }
+}
+async function terminarPrueba() {
+  if (!(await confirmar('¿Terminar la caja de prueba? Se borra la caja y TODO lo que se hizo en ella (ventas de práctica, pedidos, facturas de compra y existencias de la copia). Las demás cajas y lo real no se tocan.', { aceptar: 'Sí, terminar y borrar', peligro: true }))) return;
+  cambiandoPrueba.value = true;
+  try {
+    await terminarCajaPrueba();
+    ultimaVenta.value = null;
+    panel.value = '';
+    avisar('Caja de prueba terminada: todo lo que generó se borró.');
+  } catch (err) {
+    avisar(err instanceof Error ? err.message : 'No se pudo terminar la caja de prueba.');
+  } finally {
+    cambiandoPrueba.value = false;
+  }
+}
+async function abrirPrueba() {
+  errorCaja.value = '';
+  cambiandoPrueba.value = true;
+  try {
+    await abrirCaja(Number(fondo.value || 0), cajero.value, true);
+    fondo.value = '';
+    panel.value = '';
+    avisar('Caja de prueba abierta: solo esta caja practica; las demás siguen en real.');
+  } catch (err) {
+    errorCaja.value = err instanceof Error ? err.message : 'No se pudo abrir la caja de prueba.';
   } finally {
     cambiandoPrueba.value = false;
   }
@@ -936,7 +962,8 @@ watch(
       <div v-if="pos.tienda" class="ml-2 flex flex-wrap items-center gap-2">
         <span class="flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-bold" :class="pos.caja ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'"><Wallet class="size-4" /> {{ pos.caja ? 'CAJA ABIERTA' : 'CAJA CERRADA' }}</span>
         <span class="flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-bold" :class="pos.enLinea ? 'bg-green-100 text-green-800' : 'bg-red-600 text-white'"><component :is="pos.enLinea ? Cloud : CloudOff" class="size-4" /> {{ pos.enLinea ? 'Con internet' : 'SIN INTERNET' }}</span>
-        <button v-if="auth.esSistema" type="button" class="flex items-center gap-1.5 rounded-full border-2 px-3 py-1 text-sm font-bold transition disabled:opacity-60" :class="pos.catalogo?.modoPrueba ? 'border-amber-500 bg-amber-500 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'" :disabled="cambiandoPrueba || !pos.enLinea" title="Solo el administrador del sistema: enciende o apaga el modo de prueba (copia del inventario para practicar)" @click="alternarModoPrueba"><FlaskConical class="size-4" /> Modo de prueba: {{ pos.catalogo?.modoPrueba ? 'ENCENDIDO' : 'apagado' }}</button>
+        <button v-if="auth.esSistema && pos.caja?.prueba" type="button" class="flex items-center gap-1.5 rounded-full border-2 border-amber-500 bg-amber-500 px-3 py-1 text-sm font-bold text-white transition disabled:opacity-60" :disabled="cambiandoPrueba" title="Termina la caja de prueba y borra todo lo que generó" @click="terminarPrueba"><FlaskConical class="size-4" /> CAJA DE PRUEBA · terminar y borrar</button>
+        <button v-else-if="auth.esSistema && pos.catalogo?.modoPrueba" type="button" class="flex items-center gap-1.5 rounded-full border-2 border-amber-500 bg-amber-500 px-3 py-1 text-sm font-bold text-white transition disabled:opacity-60" :disabled="cambiandoPrueba || !pos.enLinea" title="El modo de prueba general está encendido: apagarlo borra la copia y todo lo que se hizo con ella" @click="alternarModoPrueba"><FlaskConical class="size-4" /> Modo de prueba general: ENCENDIDO · apagar</button>
       </div>
       <div class="ml-auto flex items-center gap-3">
         <CambiarVista />
@@ -963,7 +990,9 @@ watch(
       <button type="button" class="flex min-h-10 items-center justify-center gap-2 rounded-lg border-2 border-slate-300 bg-white px-3 text-sm font-bold text-slate-800 transition hover:bg-slate-100" @click="panel = 'inventario'"><Boxes class="size-5" /> Inventario <span class="rounded-full bg-slate-200 px-2 text-sm text-slate-700">{{ enTienda.length }}</span></button>
     </nav>
 
-    <p v-if="pos.catalogo?.modoPrueba" class="flex items-center justify-center gap-2 bg-amber-500 px-4 py-2 text-center text-base font-extrabold text-white"><TriangleAlert class="size-5" /> MODO DE PRUEBA: esto es una copia del inventario para practicar. Nada de lo que haga aquí es real: no genera asientos ni toca el inventario. Al terminar se borra todo.</p>
+    <p v-if="pos.caja?.prueba" class="flex items-center justify-center gap-2 bg-amber-500 px-4 py-2 text-center text-base font-extrabold text-white"><TriangleAlert class="size-5" /> CAJA DE PRUEBA: solo esta caja practica con una copia del inventario. Nada de lo que haga aquí es real y las demás cajas no se afectan. Al terminar se borra todo.</p>
+    <p v-else-if="pos.catalogo?.modoPrueba" class="flex items-center justify-center gap-2 bg-amber-500 px-4 py-2 text-center text-base font-extrabold text-white"><TriangleAlert class="size-5" /> MODO DE PRUEBA: esto es una copia del inventario para practicar. Nada de lo que haga aquí es real: no genera asientos ni toca el inventario. Al terminar se borra todo.</p>
+    <p v-if="pos.avisoPrueba" class="bg-blue-100 px-4 py-2 text-center text-base font-semibold text-blue-900">{{ pos.avisoPrueba }} <button type="button" class="ml-2 underline" @click="pos.avisoPrueba = ''">Entendido</button></p>
     <p v-if="pos.error" class="bg-red-100 px-4 py-2 text-center text-base font-semibold text-red-800">{{ pos.error }}</p>
     <p v-if="pos.avisoSync" class="bg-amber-100 px-4 py-2 text-center text-base text-amber-900">{{ pos.avisoSync }}</p>
 
@@ -1245,6 +1274,20 @@ watch(
             <input v-model="fondo" type="number" min="0" step="1" placeholder="₡ Escriba el monto (si empieza sin dinero, escriba 0)" class="mt-1 w-full rounded-xl border-2 border-slate-300 px-3 py-2 text-xl font-bold outline-none focus:border-blue-500" />
             <p v-if="errorCaja" class="mt-2 rounded-xl bg-red-100 px-4 py-3 text-lg font-bold text-red-700">{{ errorCaja }}</p>
             <button type="button" class="mt-3 w-full rounded-xl bg-blue-600 py-3 text-lg font-extrabold text-white shadow-sm hover:bg-blue-700" @click="hacerAbrirCaja">ABRIR CAJA</button>
+            <div v-if="auth.esSistema" class="mt-4 rounded-xl border-2 border-amber-400 bg-amber-50 p-3">
+              <p class="text-base font-extrabold text-amber-900">Caja de prueba (administrador del sistema)</p>
+              <p class="text-sm text-amber-900">Solo esta caja practica con una copia del inventario. Las demás cajas siguen vendiendo lo real. Al terminar, todo lo que generó se borra.</p>
+              <button type="button" class="mt-2 w-full rounded-xl border-2 border-amber-500 bg-white py-2.5 text-base font-extrabold text-amber-800 hover:bg-amber-100 disabled:opacity-60" :disabled="cambiandoPrueba || !pos.enLinea" @click="abrirPrueba">{{ cambiandoPrueba ? 'Preparando…' : 'ABRIR CAJA DE PRUEBA' }}</button>
+            </div>
+          </template>
+          <template v-else-if="pos.caja?.prueba">
+            <div class="rounded-xl border-2 border-amber-400 bg-amber-50 p-4">
+              <p class="text-lg font-extrabold text-amber-900">Esta es una caja de prueba</p>
+              <p class="mt-1 text-base text-amber-900">No se cuenta ni se cierra: al terminar se borra la caja y todo lo que se hizo en ella (ventas de práctica, facturas de compra y existencias de la copia). Lo real y las demás cajas no se tocan.</p>
+              <p class="mt-2 text-sm text-amber-900"><b>{{ turno.ventas }}</b> venta(s) de práctica por <b>{{ formatearColones(turno.total) }}</b></p>
+              <button type="button" class="mt-3 w-full rounded-xl bg-amber-500 py-3 text-lg font-extrabold text-white hover:bg-amber-600 disabled:opacity-60" :disabled="cambiandoPrueba || !pos.enLinea" @click="terminarPrueba">{{ cambiandoPrueba ? 'Borrando…' : 'TERMINAR PRUEBA Y BORRAR TODO' }}</button>
+              <p v-if="!pos.enLinea" class="mt-2 text-sm font-semibold text-red-700">Necesita internet: la caja de prueba se borra en el servidor.</p>
+            </div>
           </template>
           <template v-else-if="pos.caja">
             <div class="mb-3 rounded-xl bg-slate-100 p-3 text-sm">

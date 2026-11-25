@@ -44,8 +44,8 @@ export class PosController {
   @Get('catalogo/:ubicacionId')
   @UseGuards(RolesGuard)
   @RequireRole(Rol.ENCARGADO_TIENDA, Rol.ADMINISTRACION)
-  catalogo(@Param('ubicacionId', ParseUUIDPipe) ubicacionId: string, @CurrentUser() usuario: UsuarioAutenticado) {
-    return this.pos.catalogo(usuario, ubicacionId);
+  catalogo(@Param('ubicacionId', ParseUUIDPipe) ubicacionId: string, @Query('prueba') prueba: string | undefined, @CurrentUser() usuario: UsuarioAutenticado) {
+    return this.pos.catalogo(usuario, ubicacionId, prueba === '1');
   }
 
   // Entradas de mercadería por factura de compra (solo con el permiso de inventario de las tiendas; el servicio lo comprueba).
@@ -193,7 +193,7 @@ export class PosController {
   @UseGuards(PermissionsGuard)
   @RequirePermissions(Permiso.POS_VER)
   cajas(@Query() q: Record<string, string>) {
-    return this.pos.cajas({ desde: q.desde, hasta: q.hasta, ubicacionId: q.ubicacionId });
+    return this.pos.cajas({ desde: q.desde, hasta: q.hasta, ubicacionId: q.ubicacionId, pruebas: q.pruebas === '1' });
   }
 
   @Get('configuracion')
@@ -226,6 +226,14 @@ export class PosController {
   }
 
   // Con el modo de prueba ya encendido: borra la copia de prueba y la rehace con lo que hay hoy en el inventario real. Solo el administrador del sistema.
+  // Termina la caja de prueba de esta terminal: se borra con todo lo que generó. Solo el administrador del sistema.
+  @Post('caja-prueba/:id/terminar')
+  @UseGuards(RolesGuard)
+  @RequireRole(Rol.SISTEMA)
+  terminarCajaPrueba(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() usuario: UsuarioAutenticado) {
+    return this.pos.terminarCajaPrueba(id, usuario.id);
+  }
+
   @Post('modo-prueba/copia')
   @UseGuards(PermissionsGuard)
   @RequirePermissions(Permiso.POS_GESTIONAR)

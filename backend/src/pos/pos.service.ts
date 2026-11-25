@@ -240,10 +240,12 @@ export class PosService {
     }));
   }
 
-  async catalogo(usuario: { id: string; rol: string }, ubicacionId: string) {
+  // `cajaDePrueba`: la terminal tiene abierta una caja de prueba (solo vale para el administrador del sistema). Esa terminal ve la copia de
+  // prueba aunque el modo de prueba general esté apagado; las demás cajas siguen viendo y vendiendo lo real.
+  async catalogo(usuario: { id: string; rol: string }, ubicacionId: string, cajaDePrueba = false) {
     await this.exigirTiendaPropia(usuario, ubicacionId);
     const tienda = await this.tiendaOFallar(ubicacionId);
-    const modoPrueba = (await this.obtenerConfig()).modoPrueba;
+    const modoPrueba = (await this.obtenerConfig()).modoPrueba || (cajaDePrueba && usuario.rol === Rol.SISTEMA);
     // Con el modo de prueba encendido la caja muestra solo la copia de prueba: si esta tienda aún no la tiene, se crea ahora.
     if (modoPrueba) await this.espejo.asegurarDeTienda(ubicacionId, usuario.id);
     const [variantes, ultimo, clientes, cfg, ultimaOrden, recientes] = await Promise.all([
@@ -307,7 +309,7 @@ export class PosService {
     // 1. Aperturas de caja (las ventas se enlazan a su turno).
     for (const c of dto.cajas) {
       try {
-        await this.guardarApertura(tienda, usuario.id, c);
+        await this.guardarApertura(tienda, usuario.id, c, usuario.rol === Rol.SISTEMA || cfg.modoPrueba);
       } catch (err) {
         resultadosCajas.push({ id: c.id, estado: 'error', mensaje: err instanceof Error ? err.message : 'No se pudo guardar la caja.' });
       }
@@ -371,7 +373,7 @@ export class PosService {
     return { ventas: resultados, cajas: resultadosCajas, ordenes: resultadosOrdenes, recepciones: resultadosRecepciones, ajustes: resultadosAjustes, entradas: resultadosEntradas, ordenesRecientes: recientes, ultimoNumeroOrden: ultimaOrden[0].n, stock, ultimoNumero: ultimo[0].n, sincronizadoEn: new Date().toISOString() };
   }
 
-  private async guardarApertura(tienda: Ubicacion, usuarioId: string, c: PosCajaDto): Promise<void> {
+  private async guardarApertura(tienda: Ubicacion, usuarioId: string, c: PosCajaDto, puedePrueba: boolean): Promise<void> {
     const existente = await this.cajaRepo.findOneBy({ id: c.id });
     if (existente) return;
     await this.cajaRepo.save(
@@ -382,6 +384,8 @@ export class PosService {
         abiertaEn: new Date(c.abiertaEn),
         fondoInicial: redondear(c.fondoInicial).toFixed(2),
         notas: c.notas ?? null,
+        // Caja de prueba: solo la marca quien puede (administrador del sistema) o la terminal con el modo de prueba general encendido.
+        esPrueba: Boolean(c.prueba) && puedePrueba,
       }),
     );
   }
@@ -431,7 +435,8 @@ export class PosService {
     }
     const diferencia = redondear(contado - esperado);
     const cierre = new Date(c.cerradaEn);
-    const [{ e: tienePruebas }] = await this.dataSource.query('SELECT EXISTS(SELECT 1 FROM pos_ventas WHERE caja_id = $1 AND es_prueba) AS e', [c.id]);
+    const [{ e: ventasPrueba }] = await this.dataSource.query('SELECT EXISTS(SELECT 1 FROM pos_ventas WHERE caja_id = $1 AND es_prueba) AS e', [c.id]);
+    const tienePruebas = Boolean(ventasPrueba) || caja.esPrueba;
     await this.dataSource.transaction(async (manager) => {
       await manager.update(PosCaja, c.id, {
         cerradaEn: cierre,
@@ -446,6 +451,8 @@ export class PosService {
       // El faltante o sobrante va a los libros, salvo en una caja de prueba.
       if (!tienePruebas) await this.libro.asentarDiferenciaCierre(manager, caja.ubicacionId, c.id, fechaCR(cierre), diferencia);
     });
+    // Una caja de prueba no deja nada: al cerrarla se borra con sus ventas.
+    if (caja.esPrueba) await this.espejo.eliminarCajaPrueba(c.id);
   }
 
   private async cajeroValido(cajeroId: string | undefined, porDefecto: string): Promise<string> {
@@ -835,8 +842,9 @@ export class PosService {
     };
   }
 
-  async cajas(f: { desde?: string; hasta?: string; ubicacionId?: string }) {
+  async cajas(f: { desde?: string; hasta?: string; ubicacionId?: string; pruebas?: boolean }) {
     const [desde, hasta] = this.rango(f);
+    const pruebas = Boolean(f.pruebas) || (await this.obtenerConfig()).modoPrueba;
     return this.dataSource.query(
       `SELECT c.id, u.nombre AS tienda, us.nombre AS cajero, to_char(c.abierta_en AT TIME ZONE '${ZONA}', 'YYYY-MM-DD HH24:MI') AS "abiertaEn",
               to_char(c.cerrada_en AT TIME ZONE '${ZONA}', 'YYYY-MM-DD HH24:MI') AS "cerradaEn", c.fondo_inicial::float8 AS "fondoInicial",
@@ -844,9 +852,9 @@ export class PosService {
               (SELECT COALESCE(SUM(v.total), 0)::float8 FROM pos_ventas v WHERE v.caja_id = c.id AND v.estado = 'vigente') AS ventas
        FROM pos_cajas c JOIN ubicaciones u ON u.id = c.ubicacion_id JOIN usuarios us ON us.id = c.cajero_id
        WHERE ($1::text IS NULL OR to_char(c.abierta_en AT TIME ZONE '${ZONA}', 'YYYY-MM-DD') >= $1) AND ($2::text IS NULL OR to_char(c.abierta_en AT TIME ZONE '${ZONA}', 'YYYY-MM-DD') <= $2)
-         AND ($3::uuid IS NULL OR c.ubicacion_id = $3::uuid)
+         AND ($3::uuid IS NULL OR c.ubicacion_id = $3::uuid) AND ($4::boolean OR NOT c.es_prueba)
        ORDER BY c.abierta_en DESC LIMIT 200`,
-      [desde, hasta, f.ubicacionId || null],
+      [desde, hasta, f.ubicacionId || null, pruebas],
     );
   }
 
@@ -854,6 +862,13 @@ export class PosService {
     const cfg = await this.obtenerConfig();
     const cuentas: Array<{ id: string; nombre: string }> = await this.dataSource.query('SELECT id, nombre FROM cuentas_bancarias WHERE activa ORDER BY nombre');
     return { ...cfg, cuentasBancarias: cuentas };
+  }
+
+  // Termina una caja de prueba (solo el administrador del sistema): borra la caja, sus ventas y todo lo que generó.
+  async terminarCajaPrueba(cajaId: string, usuarioId: string) {
+    const r = await this.espejo.eliminarCajaPrueba(cajaId);
+    await this.actividad.registrarPanel({ usuarioId, tipo: 'config_pos', detalle: `Caja de prueba terminada${r.cajas ? ' y borrada con todo lo que generó' : ' (no había llegado al servidor)'}${r.productos ? `; copia de prueba de la tienda borrada (${r.productos} productos)` : ''}` });
+    return { ok: true, ...r };
   }
 
   async rehacerCopiaPrueba(esSistema: boolean, usuarioId: string) {
@@ -891,8 +906,8 @@ export class PosService {
         const r = await this.espejo.regenerar(usuarioId);
         cambios.push(`copia de prueba del inventario creada (${r.productos} productos, ${r.unidades} unidades)`);
       } else {
-        const n = await this.espejo.eliminar();
-        cambios.push(`copia de prueba del inventario eliminada (${n} productos) junto con lo hecho con ella`);
+        const r = await this.espejo.eliminar();
+        cambios.push(`copia de prueba del inventario eliminada (${r.productos} productos) junto con lo hecho con ella${r.cajas ? ` y ${r.cajas} caja(s) de prueba` : ''}`);
       }
     }
     if (cambios.length) await this.actividad.registrarPanel({ usuarioId, tipo: 'config_pos', detalle: `Configuración del POS: ${cambios.join('; ')}` });

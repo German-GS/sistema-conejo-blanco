@@ -56,4 +56,9 @@ export class PosCaja {
 
   @Column({ type: 'varchar', length: 300, nullable: true })
   notas: string | null;
+
+  // Caja de prueba: todo lo que genera (ventas, pagos, existencias de la copia) se borra al terminarla o al apagar el modo de prueba.
+  // Nunca genera asientos ni entra en cierres e informes reales.
+  @Column({ type: 'boolean', name: 'es_prueba', default: false })
+  esPrueba: boolean;
 }

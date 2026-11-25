@@ -145,6 +145,7 @@ export class LibroTiendaService {
   private async cajaAbierta(ubicacionId: string): Promise<PosCaja> {
     const caja = await this.cajaRepo.findOne({ where: { ubicacionId, cerradaEn: IsNull() }, order: { abiertaEn: 'DESC' } });
     if (!caja) throw new BadRequestException('Abra la caja antes de registrar un gasto o un depósito: sale de la gaveta de la caja.');
+    if (caja.esPrueba) throw new BadRequestException('En una caja de prueba no se registran gastos ni depósitos.');
     return caja;
   }
 

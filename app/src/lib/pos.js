@@ -29,6 +29,7 @@ export const pos = reactive({
   sincronizando: false,
   ultimoSync: null,
   avisoSync: '',
+  avisoPrueba: '', // aviso cuando una caja de prueba termina sola (se apagó el modo de prueba)
   imprimirAuto: true,
   movimientosCaja: [], // gastos y depósitos registrados desde esta terminal (descuentan del efectivo esperado)
   dosCopiasTarjeta: true,
@@ -264,7 +265,13 @@ export async function descargarCatalogo(manual = false) {
   if (!navigator.onLine) return avisar('Sin internet: las existencias no se pueden actualizar ahora.');
   if (!getToken()) return avisar('Esta terminal necesita iniciar sesión con internet para actualizar las existencias.');
   try {
-    const c = await api.get(`/pos/catalogo/${pos.tienda.id}`);
+    // Una caja de prueba (la abrió el administrador del sistema) pide la copia de prueba; las demás cajas piden siempre lo real.
+    const c = await api.get(`/pos/catalogo/${pos.tienda.id}${pos.caja?.prueba ? '?prueba=1' : ''}`);
+    // Si la caja abierta era de prueba y el modo de prueba ya se apagó, esa caja y lo que se hizo en ella se borraron en el servidor.
+    if (pos.caja?.prueba && !c.modoPrueba) {
+      await descartarPruebasLocales(pos.catalogo);
+      pos.avisoPrueba = 'El modo de prueba terminó: la caja de prueba y todo lo que se hizo en ella se borraron. Abra una caja nueva para vender.';
+    }
     pos.catalogo = c;
     const stock = {};
     for (const v of c.variantes) stock[v.varianteId] = { stock: v.stock, minimo: v.minimo };
@@ -422,14 +429,59 @@ export async function guardarDosCopiasTarjeta(valor) {
 
 // ---------------------------------------------------------------- Caja (turno)
 
-export async function abrirCaja(fondoInicial, cajero) {
+// prueba: caja de prueba (solo el administrador del sistema). Esa caja practica con la copia del inventario; las demás siguen en real.
+// Con el modo de prueba general encendido, toda caja que se abra queda marcada de prueba (se borra al apagarlo).
+export async function abrirCaja(fondoInicial, cajero, prueba = false) {
   if (pos.caja) throw new Error('Ya hay una caja abierta.');
-  const caja = { id: crypto.randomUUID(), ubicacionId: pos.tienda.id, cajeroId: cajero.id, cajero: cajero.nombre, abiertaEn: new Date().toISOString(), fondoInicial: redondear(fondoInicial), aperturaEnviada: false, cierreEnviado: false };
+  if (prueba && (!navigator.onLine || !getToken())) throw new Error('La caja de prueba necesita internet para empezar: baja la copia del inventario.');
+  const caja = { id: crypto.randomUUID(), ubicacionId: pos.tienda.id, cajeroId: cajero.id, cajero: cajero.nombre, abiertaEn: new Date().toISOString(), fondoInicial: redondear(fondoInicial), aperturaEnviada: false, cierreEnviado: false, prueba: prueba || Boolean(pos.catalogo?.modoPrueba) };
   await dbPut('cajas', caja);
   pos.cajas.push(caja);
   pos.caja = caja;
+  if (prueba) {
+    // Se sube la apertura primero (así el servidor sabe que es de prueba) y se baja la copia de prueba de la tienda.
+    await sincronizar();
+    await descargarCatalogo();
+    if (!pos.catalogo?.modoPrueba) {
+      await descartarPruebasLocales(pos.catalogo);
+      throw new Error('No se pudo preparar la caja de prueba. Intente de nuevo.');
+    }
+    return;
+  }
   void registrarActividad('caja_abierta', `Caja abierta con fondo inicial de ${caja.fondoInicial}`);
   void sincronizar();
+}
+
+// Quita de esta computadora lo que pertenece a una prueba: la caja de prueba abierta, sus ventas y lo que se hizo con productos de la copia.
+async function descartarPruebasLocales(catalogoAnterior) {
+  const prueba = new Set((catalogoAnterior?.variantes ?? []).filter((v) => v.prueba).map((v) => v.varianteId));
+  const cajasPrueba = new Set(pos.cajas.filter((c) => c.prueba).map((c) => c.id));
+  const conPrueba = (x) => (x.lineas ?? []).some((l) => prueba.has(l.varianteId));
+  for (const v of pos.ventas.filter((x) => cajasPrueba.has(x.cajaId) || x.esPrueba)) await dbDelete('ventas', v.id);
+  for (const c of pos.cajas.filter((x) => cajasPrueba.has(x.id))) await dbDelete('cajas', c.id);
+  for (const o of pos.ordenes.filter(conPrueba)) await dbDelete('ordenes', o.id);
+  pos.ventas = pos.ventas.filter((x) => !cajasPrueba.has(x.cajaId) && !x.esPrueba);
+  pos.cajas = pos.cajas.filter((x) => !cajasPrueba.has(x.id));
+  pos.ordenes = pos.ordenes.filter((o) => !conPrueba(o));
+  pos.ajustes = pos.ajustes.filter((a) => !conPrueba(a));
+  pos.entradas = pos.entradas.filter((e) => !conPrueba(e));
+  pos.recepciones = pos.recepciones.filter((r) => !conPrueba(r));
+  await Promise.all([dbPut('kv', JSON.parse(JSON.stringify(pos.ajustes)), 'ajustes'), dbPut('kv', JSON.parse(JSON.stringify(pos.entradas)), 'entradas'), dbPut('kv', JSON.parse(JSON.stringify(pos.recepciones)), 'recepciones')]);
+  if (pos.caja?.prueba) pos.caja = null;
+}
+
+// Termina la caja de prueba de esta terminal: se borra en el servidor con todo lo que generó y aquí también. Necesita internet.
+export async function terminarCajaPrueba() {
+  const caja = pos.caja;
+  if (!caja?.prueba) throw new Error('Esta caja no es de prueba.');
+  if (!navigator.onLine || !getToken()) throw new Error('Terminar la caja de prueba necesita internet: se borra en el servidor.');
+  await sincronizar();
+  await api.post(`/pos/caja-prueba/${caja.id}/terminar`, {});
+  const anterior = pos.catalogo;
+  await descartarPruebasLocales(anterior);
+  pos.caja = null;
+  pos.avisoPrueba = '';
+  await descargarCatalogo(); // vuelve a lo real
 }
 
 // Con el modo de prueba encendido, las ventas de prueba cuentan en cierres e informes (se ven todas). Apagado, no cuentan.
@@ -747,7 +799,7 @@ function ventaParaServidor(v) {
 }
 
 function cajaParaServidor(c) {
-  return { id: c.id, cajeroId: c.cajeroId, abiertaEn: c.abiertaEn, fondoInicial: c.fondoInicial, cerradaEn: c.cerradaEn, efectivoContado: c.efectivoContado, notas: c.notas };
+  return { id: c.id, cajeroId: c.cajeroId, abiertaEn: c.abiertaEn, fondoInicial: c.fondoInicial, cerradaEn: c.cerradaEn, efectivoContado: c.efectivoContado, desgloseContado: c.desgloseContado, mediosContados: c.mediosContados, notas: c.notas, prueba: c.prueba || undefined };
 }
 
 export async function reintentarRechazadas() {

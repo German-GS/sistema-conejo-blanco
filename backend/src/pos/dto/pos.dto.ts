@@ -135,6 +135,11 @@ export class PosCajaDto {
   @IsString()
   @MaxLength(300)
   notas?: string;
+
+  // La terminal abrió esta caja en modo de prueba (solo el administrador del sistema, o con el modo de prueba general encendido).
+  @IsOptional()
+  @IsBoolean()
+  prueba?: boolean;
 }
 
 export class PosOrdenLineaDto {
