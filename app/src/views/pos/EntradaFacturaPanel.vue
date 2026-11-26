@@ -1,11 +1,16 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue';
-import { buscar, entradasPorEnviar, entradasRechazadas, fotoDeEntrada, fotosPorSubir, guardarEntradaFactura, listarEntradas, pos, reducirFoto, reintentarEntradas } from '../../lib/pos.js';
+import { buscar, entradasPorEnviar, entradasRechazadas, fotoDeEntrada, fotosPorSubir, guardarEntradaFactura, listarEntradas, pos, reducirFoto, reintentarEntradas, stockDe } from '../../lib/pos.js';
 import { formatearColones } from '../../lib/format.js';
+import { useAuthStore } from '../../stores/auth.js';
 
 // Entrada de mercadería por factura de compra. Solo sube el inventario de la tienda: no genera asientos, pagos ni cambios al cierre de caja.
 // Proveedor, número de factura y monto son obligatorios; la foto de la factura es opcional.
+// El costo por par de cada producto es opcional: si se indica, actualiza el costo promedio de la tienda (precio de venta no se toca).
 const hoyCR = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Costa_Rica' });
+const auth = useAuthStore();
+// Quien tiene el permiso de precios puede fijar los precios 1, 2 y 3 (valen para todas las tiendas); los demás solo los ven.
+const puedePrecios = computed(() => auth.tienePermiso('pos.precios'));
 const abierto = ref(false);
 const historial = ref([]);
 const error = ref('');
@@ -20,12 +25,31 @@ const lineas = ref([]);
 
 const resultados = computed(() => (texto.value.trim().length >= 2 ? buscar(texto.value, 8, true) : []));
 const pares = computed(() => lineas.value.reduce((a, l) => a + (Math.round(Number(l.cantidad)) || 0), 0));
+// Costo promedio estimado después de la entrada (el servidor lo calcula de nuevo con la existencia real).
+function costoNuevo(l) {
+  const c = Number(l.costo);
+  if (!(c > 0)) return null;
+  const antes = Math.max(stockDe(l.varianteId), 0);
+  const cant = Math.max(Math.round(Number(l.cantidad)) || 0, 0);
+  if (!cant) return null;
+  if (!antes || !l.costoActual) return Math.ceil(c);
+  return Math.ceil((antes * l.costoActual + cant * c) / (antes + cant));
+}
+// Precios (1, 2 y 3) que quedarían por debajo del costo con la entrada: la caja no vende por debajo del costo.
+function preciosBajoCosto(l) {
+  const ref = costoNuevo(l) ?? l.costoActual;
+  if (!ref) return [];
+  return [['precio 1 (detalle)', l.precio1], ['precio 2 (promoción)', l.precio2], ['precio 3 (mayorista)', l.precio3]].filter(([, p]) => Number(p) > 0 && Number(p) < ref).map(([n]) => n);
+}
+// Solo se mandan los precios que la persona cambió.
+const preciosDe = (l) => (puedePrecios.value ? Object.fromEntries(['precio1', 'precio2', 'precio3'].map((k, i) => [k, String(l[k]) !== String(l.orig[i]) ? l[k] : '']).filter(([, v]) => v !== '')) : {});
+const sinCosto = computed(() => lineas.value.filter((l) => !(Number(l.costo) > 0)).length);
 const etiqueta = (v) => `${v.codigo}${v.color && v.color !== 'Único' ? ` ${v.color}` : ''}`;
 
 function agregar(v) {
   const ya = lineas.value.find((l) => l.varianteId === v.varianteId);
   if (ya) ya.cantidad = Number(ya.cantidad || 0) + 1;
-  else lineas.value.push({ varianteId: v.varianteId, codigo: v.codigo, color: v.color, nombre: v.nombre, cantidad: 1 });
+  else lineas.value.push({ varianteId: v.varianteId, codigo: v.codigo, color: v.color, nombre: v.nombre, cantidad: 1, costo: '', precio1: v.precio ?? '', precio2: v.precio2 ?? '', precio3: v.precio3 ?? '', orig: [v.precio ?? '', v.precio2 ?? '', v.precio3 ?? ''], aplicaPromo: !!v.aplicaPromo, aplicaMayorista: !!v.aplicaMayorista, costoActual: Number(v.piso) > 0 ? Number(v.piso) : null });
   texto.value = '';
 }
 async function elegirFoto(ev) {
@@ -61,7 +85,7 @@ async function guardar() {
       monto: form.monto,
       fecha: form.fecha,
       nota: form.nota,
-      lineas: lineas.value.map((l) => ({ varianteId: l.varianteId, cantidad: l.cantidad })),
+      lineas: lineas.value.map((l) => ({ varianteId: l.varianteId, cantidad: l.cantidad, costo: l.costo, ...preciosDe(l) })),
       foto: foto.value,
     });
     ok.value = `Factura ${form.numeroFactura.trim()} registrada: ${pares.value} pares sumados al inventario.`;
@@ -94,7 +118,7 @@ onMounted(cargar);
 <template>
   <section class="mb-4 rounded-2xl border-2 border-slate-200 bg-white p-4">
     <p class="text-lg font-extrabold text-slate-900">Entrada de mercadería por factura</p>
-    <p class="mb-3 text-sm text-slate-600">Registre la factura de compra y lo que llegó: sube el inventario de esta tienda. No toca el dinero ni el cierre de caja.</p>
+    <p class="mb-3 text-sm text-slate-600">Registre la factura de compra y lo que llegó: sube el inventario de esta tienda. Si anota el costo por par de la factura, se actualiza el costo de la tienda.{{ puedePrecios ? ' También puede ajustar los precios 1, 2 y 3: valen para todas las tiendas.' : '' }} No toca el dinero ni el cierre de caja.</p>
     <p v-if="entradasPorEnviar.length" class="mb-2 rounded-xl bg-blue-100 px-3 py-2 text-sm font-semibold text-blue-900">{{ entradasPorEnviar.length }} factura(s) por enviar. Ya cuentan en el inventario y se enviarán solas cuando haya internet.</p>
     <p v-if="fotosPorSubir.length" class="mb-2 rounded-xl bg-blue-100 px-3 py-2 text-sm font-semibold text-blue-900">{{ fotosPorSubir.length }} foto(s) de factura por subir.</p>
     <p v-if="entradasRechazadas.length" class="mb-2 rounded-xl bg-red-100 px-3 py-2 text-sm font-bold text-red-700">
@@ -123,12 +147,36 @@ onMounted(cargar);
       </div>
 
       <div v-if="lineas.length" class="rounded-xl border border-slate-200">
-        <div v-for="(l, i) in lineas" :key="l.varianteId" class="flex items-center gap-2 border-b border-slate-100 px-3 py-2 last:border-0">
-          <span class="flex-1 font-bold">{{ etiqueta(l) }}<span class="block text-xs font-normal text-slate-500">{{ l.nombre }}</span></span>
-          <input v-model="l.cantidad" type="number" min="1" step="1" inputmode="numeric" class="input !min-h-10 w-24 text-right text-lg font-extrabold" :aria-label="`Pares de ${etiqueta(l)}`" />
-          <button type="button" class="px-2 text-xl text-red-600" :aria-label="`Quitar ${etiqueta(l)}`" @click="lineas.splice(i, 1)">×</button>
+        <div v-for="(l, i) in lineas" :key="l.varianteId" class="border-b border-slate-100 px-3 py-2 last:border-0">
+          <div class="flex items-center gap-2">
+            <span class="flex-1 font-bold">{{ etiqueta(l) }}<span class="block text-xs font-normal text-slate-500">{{ l.nombre }}</span></span>
+            <label class="flex flex-col text-xs font-semibold text-slate-500">Pares
+              <input v-model="l.cantidad" type="number" min="1" step="1" inputmode="numeric" class="input !min-h-10 w-20 text-right text-lg font-extrabold" :aria-label="`Pares de ${etiqueta(l)}`" />
+            </label>
+            <label class="flex flex-col text-xs font-semibold text-slate-500">Costo por par ₡
+              <input v-model="l.costo" type="number" min="0" step="0.01" inputmode="decimal" placeholder="opcional" class="input !min-h-10 w-28 text-right text-lg font-extrabold" :aria-label="`Costo por par de ${etiqueta(l)}`" />
+            </label>
+            <button type="button" class="px-2 text-xl text-red-600" :aria-label="`Quitar ${etiqueta(l)}`" @click="lineas.splice(i, 1)">×</button>
+          </div>
+          <p class="mt-1 text-xs text-slate-500">
+            Costo actual {{ l.costoActual ? formatearColones(l.costoActual) : 'sin dato' }}
+            <template v-if="costoNuevo(l)"> · <b class="text-slate-700">Costo quedaría ≈ {{ formatearColones(costoNuevo(l)) }}</b></template>
+          </p>
+          <div v-if="puedePrecios" class="mt-1 grid grid-cols-3 gap-2">
+            <label class="flex flex-col text-xs font-semibold text-slate-500">Precio 1 · detalle ₡
+              <input v-model="l.precio1" type="number" min="1" step="0.01" inputmode="decimal" class="input !min-h-10 text-right font-bold" :aria-label="`Precio 1 de ${etiqueta(l)}`" />
+            </label>
+            <label class="flex flex-col text-xs font-semibold text-slate-500">Precio 2 · promoción ₡
+              <input v-model="l.precio2" type="number" min="1" step="0.01" inputmode="decimal" class="input !min-h-10 text-right font-bold" :aria-label="`Precio 2 de ${etiqueta(l)}`" />
+            </label>
+            <label class="flex flex-col text-xs font-semibold text-slate-500">Precio 3 · mayor ₡
+              <input v-model="l.precio3" type="number" min="1" step="0.01" inputmode="decimal" class="input !min-h-10 text-right font-bold" :aria-label="`Precio 3 de ${etiqueta(l)}`" />
+            </label>
+          </div>
+          <p v-else class="mt-1 text-xs text-slate-500">Precios: 1 detalle {{ l.precio1 ? formatearColones(l.precio1) : '—' }} · 2 promoción {{ l.precio2 ? formatearColones(l.precio2) : '—' }} · 3 mayor {{ l.precio3 ? formatearColones(l.precio3) : '—' }}</p>
+          <p v-if="preciosBajoCosto(l).length" class="mt-1 rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900">Con este costo, {{ preciosBajoCosto(l).join(', ') }} {{ preciosBajoCosto(l).length > 1 ? 'quedan' : 'queda' }} por debajo del costo y la caja no los podrá cobrar. {{ puedePrecios ? 'Corrija el precio.' : 'Avise a la administración para revisar los precios.' }}</p>
         </div>
-        <p class="px-3 py-2 text-right text-sm font-extrabold text-slate-700">{{ pares }} pares</p>
+        <p class="px-3 py-2 text-right text-sm font-extrabold text-slate-700">{{ pares }} pares<span v-if="sinCosto" class="ml-2 font-semibold text-slate-500">· {{ sinCosto }} sin costo (el costo de esos no cambia)</span></p>
       </div>
 
       <input v-model="form.nota" type="text" maxlength="300" placeholder="Nota (opcional)" class="input" />

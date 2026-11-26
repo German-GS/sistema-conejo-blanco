@@ -7,6 +7,14 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.39.0 — 26 nov 2026 — Costo y precios 1, 2 y 3 al registrar una factura de compra
+- **Costo por par en la entrada por factura.** Cada producto de la factura tiene un campo opcional «Costo por par». Si se anota, el costo promedio de esa mercadería en la tienda se recalcula ponderando por pares (lo que ya había a su costo más lo que entra al costo de la factura). Ese costo es el que usan el costo de las ventas, el piso del precio en caja y el Análisis. Sin costo, el costo del producto no cambia. La caja muestra el costo actual y cómo quedaría.
+- **Precios 1 (detalle), 2 (promoción) y 3 (mayorista) en la misma pantalla.** Con el permiso nuevo, quien registra la factura puede ajustar los tres precios; solo se guardan los que cambia. Los precios valen para todas las tiendas (son del producto y color, no de una tienda). El servidor rechaza cualquier precio por debajo del costo (redondeado hacia arriba) y, si la factura se rechaza, no se guarda nada de ella. La caja avisa cuando, con el costo nuevo, algún precio queda por debajo del costo y no se podría cobrar.
+- **Permiso nuevo «Cambiar los precios de las tiendas desde la caja».** Se concede en Accesos → Permisos de la cuenta de caja, aparte del de inventario. Sin él, la caja muestra los tres precios pero no deja cambiarlos. La gerencia lo tiene siempre.
+- **Constancia.** Cada línea de la factura guarda el costo y los precios fijados con ella, y la bitácora los anota en el detalle de la factura.
+- **Sin asientos contables.** La entrada sigue sin generar asiento: el valor del inventario de tiendas a costo sube, pero el libro mayor no. La verificación «Inventario del mayor = existencias a costo» lo va a marcar hasta que se defina el asiento.
+- **Nota técnica (antes de activar):** con respaldo. El servidor agrega solo las columnas nuevas de la línea de factura (costo, precio 1, 2 y 3) al arrancar; son opcionales y compatibles con la versión anterior.
+
 ## 1.38.1 — 25 nov 2026 — Aviso de actualización tranquilo en la caja
 - **En la caja, el aviso de versión nueva ya no es una barra azul que apura.** Ahora aparece abajo, sin tapar nada, con este mensaje: no se preocupe, siga trabajando y, cuando termine de cobrar y no tenga clientes, toque «Actualizar». Tiene el botón «Más tarde» (vuelve a aparecer a los 10 minutos).
 - **Actualizar es seguro.** Antes de recargar, la caja comprueba tres cosas: que no haya un tiquete, un conteo o un gasto a medias en pantalla (si lo hay, avisa y no recarga); que haya internet (sin conexión no se podría cargar la versión nueva); y que todo lo pendiente (ventas, cierres, inventario, facturas de compra y sus fotos) ya esté enviado al servidor, enviándolo en ese momento. Si falta algo, lo dice y no recarga. Lo cobrado siempre queda guardado en la computadora.

@@ -35,6 +35,9 @@ export enum Permiso {
   // Cambiar el inventario de las tiendas desde la caja: entradas por factura de compra y ajustes (suben o bajan). Se concede
   // de forma individual (hoy a la administradora de las tiendas); ningún perfil lo trae por defecto, salvo la gerencia.
   POS_INVENTARIO = 'pos.inventario',
+  // Cambiar los precios 1, 2 y 3 de los productos desde la entrada por factura de la caja. Se concede de forma individual
+  // (junto con el de inventario); los precios son los mismos para todas las tiendas.
+  POS_PRECIOS = 'pos.precios',
 
   // Datos de la empresa: tope de descuentos, encabezado de facturas y logo, cuentas bancarias, bodegas.
   CONFIGURACION_GESTIONAR = 'configuracion.gestionar',

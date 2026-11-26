@@ -401,6 +401,32 @@ export class EntradaFacturaLineaDto {
   @Min(1)
   @Max(100000)
   cantidad: number;
+
+  // Costo por par según la factura (opcional). Si viene, actualiza el costo promedio de la tienda para ese producto.
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0.01)
+  @Max(10_000_000)
+  costo?: number;
+
+  // Precios de venta nuevos (opcionales; solo con el permiso de precios): 1 = detalle, 2 = promoción, 3 = mayorista.
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(1)
+  @Max(10_000_000)
+  precio1?: number;
+
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(1)
+  @Max(10_000_000)
+  precio2?: number;
+
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(1)
+  @Max(10_000_000)
+  precio3?: number;
 }
 
 // Factura de compra de mercadería que entra a la tienda. Solo sube el inventario: sin asientos, pagos ni cierre de caja.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Permiso } from '../common/enums/permiso.enum.js';
-import { claveFactura, claveProveedor, EntradasFacturaService } from './entradas-factura.service.js';
+import { claveFactura, claveProveedor, costoPromedioNuevo, EntradasFacturaService, errorDePrecios } from './entradas-factura.service.js';
 
 describe('entradas por factura: claves para reconocer repetidas', () => {
   it('el proveedor no distingue mayúsculas, tildes ni espacios de más', () => {
@@ -17,5 +17,35 @@ describe('entradas por factura: permiso', () => {
     expect(EntradasFacturaService.puedeCambiarInventario({ id: '1', rol: 'encargado_tienda', permisos: new Set() })).toBe(false);
     expect(EntradasFacturaService.puedeCambiarInventario({ id: '1', rol: 'encargado_tienda' })).toBe(false);
     expect(EntradasFacturaService.puedeCambiarInventario({ id: '1', rol: 'encargado_tienda', permisos: new Set([Permiso.POS_INVENTARIO]) })).toBe(true);
+  });
+});
+
+describe('entradas por factura: costo promedio de la tienda', () => {
+  it('pondera por pares lo que había y lo que entra', () => {
+    expect(costoPromedioNuevo(10, 8000, 10, 9000)).toBe(8500);
+    expect(costoPromedioNuevo(30, 8000, 10, 9000)).toBe(8250);
+  });
+  it('sin existencias antes (o negativas) queda el costo de la factura', () => {
+    expect(costoPromedioNuevo(0, 8000, 5, 9000)).toBe(9000);
+    expect(costoPromedioNuevo(-4, 8000, 5, 9000)).toBe(9000);
+  });
+  it('sin costo anterior conocido toma el de la factura', () => {
+    expect(costoPromedioNuevo(10, null, 10, 9000)).toBe(9000);
+  });
+  it('redondea a céntimos', () => {
+    expect(costoPromedioNuevo(1, 100, 2, 101)).toBe(100.67);
+  });
+});
+
+describe('entradas por factura: precios nuevos', () => {
+  it('solo quien tiene el permiso de precios los puede cambiar', () => {
+    expect(EntradasFacturaService.puedeCambiarPrecios({ id: '1', rol: 'encargado_tienda', permisos: new Set([Permiso.POS_INVENTARIO]) })).toBe(false);
+    expect(EntradasFacturaService.puedeCambiarPrecios({ id: '1', rol: 'encargado_tienda', permisos: new Set([Permiso.POS_PRECIOS]) })).toBe(true);
+  });
+  it('ningún precio puede quedar por debajo del costo', () => {
+    expect(errorDePrecios({ p1: 12000, p2: 10000, p3: 9000 }, 8500.4)).toBeNull();
+    expect(errorDePrecios({ p1: 12000, p2: 8000 }, 8500.4)).toMatch(/precio 2 \(promoción\)/);
+    expect(errorDePrecios({ p3: 8500 }, 8500.4)).toMatch(/precio 3 \(mayorista\)/);
+    expect(errorDePrecios({ p1: 1 }, null)).toBeNull();
   });
 });

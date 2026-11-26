@@ -76,4 +76,18 @@ export class EntradaFacturaTiendaLinea {
 
   @Column({ type: 'int' })
   cantidad: number;
+
+  // Costo por par de la factura, si se indicó. Sirvió para actualizar el costo promedio de la tienda.
+  @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true })
+  costo: string | null;
+
+  // Precios 1, 2 y 3 que se fijaron con esta entrada, si se cambiaron (quedan aquí como constancia).
+  @Column({ type: 'decimal', name: 'precio_1', precision: 12, scale: 2, nullable: true })
+  precio1: string | null;
+
+  @Column({ type: 'decimal', name: 'precio_2', precision: 12, scale: 2, nullable: true })
+  precio2: string | null;
+
+  @Column({ type: 'decimal', name: 'precio_3', precision: 12, scale: 2, nullable: true })
+  precio3: string | null;
 }

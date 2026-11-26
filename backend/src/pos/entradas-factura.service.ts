@@ -10,6 +10,7 @@ import { hoyISO } from '../common/utils/fecha.util.js';
 import { InventarioService } from '../inventario/inventario.service.js';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { VarianteProducto } from '../catalogo/variante-producto.entity.js';
+import { StockUbicacion } from '../inventario/stock-ubicacion.entity.js';
 import { EntradaFacturaTienda, EntradaFacturaTiendaLinea } from './entradas-factura.entities.js';
 import type { PosEntradaFacturaDto } from './dto/pos.dto.js';
 
@@ -30,6 +31,29 @@ export type UsuarioConPermisos = { id: string; rol: string; permisos?: Set<Permi
 export const claveProveedor = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 export const claveFactura = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
+// Costo promedio de la tienda tras recibir pares a un costo nuevo: lo que ya había (a su costo) más lo recibido, ponderado por pares.
+// Sin existencias antes, queda el costo de lo recibido; sin costo anterior conocido, se toma el de lo recibido.
+export function costoPromedioNuevo(antes: number, costoAntes: number | null, entran: number, costoEntra: number): number {
+  const previos = Math.max(antes, 0);
+  if (entran <= 0) return costoAntes ?? costoEntra;
+  if (previos === 0) return redondear(costoEntra);
+  return redondear((previos * (costoAntes ?? costoEntra) + entran * costoEntra) / (previos + entran));
+}
+
+export interface PreciosNuevos { p1?: number; p2?: number; p3?: number }
+
+// Un precio nuevo no puede quedar por debajo del costo (la caja no vende por debajo del costo, redondeado hacia arriba).
+// Devuelve el mensaje de error, o null si los precios sirven.
+export function errorDePrecios(precios: PreciosNuevos, costo: number | null): string | null {
+  if (costo === null || !(costo > 0)) return null;
+  const piso = Math.ceil(costo);
+  const nombres: Array<[number | undefined, string]> = [[precios.p1, 'precio 1 (detalle)'], [precios.p2, 'precio 2 (promoción)'], [precios.p3, 'precio 3 (mayorista)']];
+  for (const [precio, nombre] of nombres) {
+    if (precio !== undefined && precio < piso) return `el ${nombre} (₡${precio}) no puede ser menor que el costo (₡${piso}).`;
+  }
+  return null;
+}
+
 // Entradas de mercadería a la tienda por factura de compra: suben el inventario y quedan en el kardex y en la bitácora.
 // No generan asiento contable, no tocan bancos ni el cierre de caja.
 @Injectable()
@@ -45,6 +69,11 @@ export class EntradasFacturaService {
   // Solo quien tiene el permiso de modificar el inventario de las tiendas (la gerencia lo tiene siempre).
   static puedeCambiarInventario(usuario: UsuarioConPermisos): boolean {
     return Boolean(usuario.permisos?.has(Permiso.POS_INVENTARIO));
+  }
+
+  // Solo quien tiene el permiso de precios (la gerencia lo tiene siempre).
+  static puedeCambiarPrecios(usuario: UsuarioConPermisos): boolean {
+    return Boolean(usuario.permisos?.has(Permiso.POS_PRECIOS));
   }
 
   private async exigirPermisoYTienda(usuario: UsuarioConPermisos, ubicacionId: string): Promise<void> {
@@ -66,8 +95,24 @@ export class EntradasFacturaService {
       if (!(monto > 0)) throw new Error('Falta el monto de la factura.');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(e.fecha)) throw new Error('La fecha de la factura no es válida.');
       if (e.fecha > hoyISO()) throw new Error('La fecha de la factura no puede ser futura.');
-      const porVariante = new Map<string, number>();
-      for (const l of e.lineas) porVariante.set(l.varianteId, (porVariante.get(l.varianteId) ?? 0) + l.cantidad);
+      // Pares por producto y, si la factura trae costo, el costo por par (ponderado si el producto viene en varias líneas).
+      // Los precios nuevos (1, 2 y 3) solo los puede fijar quien tiene el permiso de precios; si hay varias líneas del mismo producto vale la última.
+      const porVariante = new Map<string, { cantidad: number; valor: number; conCosto: number; precios: PreciosNuevos }>();
+      for (const l of e.lineas) {
+        const a = porVariante.get(l.varianteId) ?? { cantidad: 0, valor: 0, conCosto: 0, precios: {} };
+        if (l.precio1 || l.precio2 || l.precio3) {
+          if (!EntradasFacturaService.puedeCambiarPrecios(usuario)) throw new Error('Su cuenta no tiene permiso para cambiar los precios de las tiendas.');
+          if (l.precio1) a.precios.p1 = redondear(l.precio1);
+          if (l.precio2) a.precios.p2 = redondear(l.precio2);
+          if (l.precio3) a.precios.p3 = redondear(l.precio3);
+        }
+        a.cantidad += l.cantidad;
+        if (l.costo && l.costo > 0) {
+          a.valor += l.costo * l.cantidad;
+          a.conCosto += l.cantidad;
+        }
+        porVariante.set(l.varianteId, a);
+      }
 
       const detalle = await this.dataSource.transaction(async (manager) => {
         // Reintento por una respuesta perdida: no se suma otra vez.
@@ -77,11 +122,23 @@ export class EntradasFacturaService {
 
         const lineas: EntradaFacturaTiendaLinea[] = [];
         const partes: string[] = [];
-        for (const [varianteId, cantidad] of porVariante) {
+        const costos = new Map<string, number>();
+        for (const [varianteId, a] of porVariante) {
           const v = await manager.findOne(VarianteProducto, { where: { id: varianteId }, relations: { producto: true } });
           if (!v) throw new Error('Un producto de la factura ya no existe en el catálogo.');
-          lineas.push(manager.create(EntradaFacturaTiendaLinea, { varianteId, codigo: v.producto.codigo, color: v.color ?? 'Único', cantidad }));
-          partes.push(`${v.producto.codigo} ${v.color ?? ''} +${cantidad}`.replace(/\s+/g, ' '));
+          const costo = a.conCosto > 0 ? redondear(a.valor / a.conCosto) : null;
+          if (costo !== null) costos.set(varianteId, costo);
+          lineas.push(manager.create(EntradaFacturaTiendaLinea, {
+            varianteId,
+            codigo: v.producto.codigo,
+            color: v.color ?? 'Único',
+            cantidad: a.cantidad,
+            costo: costo === null ? null : costo.toFixed(2),
+            precio1: a.precios.p1 === undefined ? null : a.precios.p1.toFixed(2),
+            precio2: a.precios.p2 === undefined ? null : a.precios.p2.toFixed(2),
+            precio3: a.precios.p3 === undefined ? null : a.precios.p3.toFixed(2),
+          }));
+          partes.push(`${v.producto.codigo} ${v.color ?? ''} +${a.cantidad}${costo === null ? '' : ` a ₡${costo}`}`.replace(/\s+/g, ' '));
         }
         await manager.save(EntradaFacturaTienda, manager.create(EntradaFacturaTienda, {
           id: e.id,
@@ -106,6 +163,31 @@ export class EntradasFacturaService {
             referenciaId: e.id,
             creadoPorId: usuario.id,
           });
+          // Con el costo de la factura se actualiza el costo promedio de la tienda (lo usan el costo de las ventas y el piso del precio).
+          const costo = costos.get(l.varianteId);
+          const precios = porVariante.get(l.varianteId)?.precios ?? {};
+          const hayPrecios = precios.p1 !== undefined || precios.p2 !== undefined || precios.p3 !== undefined;
+          let costoEfectivo: number | null = null;
+          if (costo !== undefined || hayPrecios) {
+            const stock = await manager.findOne(StockUbicacion, { where: { ubicacionId: tienda.id, varianteId: l.varianteId }, lock: { mode: 'pessimistic_write' } });
+            const variante = await manager.findOne(VarianteProducto, { where: { id: l.varianteId }, select: { id: true, costo: true } });
+            const costoAntes = stock?.costoPromedio ? Number(stock.costoPromedio) : variante?.costo ? Number(variante.costo) : null;
+            costoEfectivo = costoAntes;
+            if (costo !== undefined && stock) {
+              costoEfectivo = costoPromedioNuevo(stock.cantidad - l.cantidad, costoAntes, l.cantidad, costo);
+              await manager.update(StockUbicacion, stock.id, { costoPromedio: costoEfectivo.toFixed(2) });
+            }
+          }
+          if (hayPrecios) {
+            const error = errorDePrecios(precios, costoEfectivo);
+            if (error) throw new Error(`${l.codigo} ${l.color}: ${error}`);
+            const cambios: Partial<Pick<VarianteProducto, 'precioTienda' | 'precioTienda2' | 'precioTienda3'>> = {};
+            if (precios.p1 !== undefined) cambios.precioTienda = precios.p1.toFixed(2);
+            if (precios.p2 !== undefined) cambios.precioTienda2 = precios.p2.toFixed(2);
+            if (precios.p3 !== undefined) cambios.precioTienda3 = precios.p3.toFixed(2);
+            await manager.update(VarianteProducto, l.varianteId, cambios);
+            partes.push(`${l.codigo} ${l.color} precios: ${[precios.p1, precios.p2, precios.p3].map((p) => (p === undefined ? '—' : `₡${p}`)).join(' / ')}`);
+          }
         }
         return partes.join('; ');
       });

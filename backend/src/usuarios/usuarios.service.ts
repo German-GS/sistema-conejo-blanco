@@ -317,9 +317,9 @@ export class UsuariosService implements OnModuleInit {
     if (usuario.rol === Rol.VENDEDOR) {
       throw new BadRequestException('Esta cuenta usa su propia pantalla (pedidos): no tiene permisos que ajustar.');
     }
-    // El encargado de tienda solo usa la caja: lo único que se le puede dar de más es cambiar el inventario de las tiendas.
-    if (usuario.rol === Rol.ENCARGADO_TIENDA && dto.permisos.some((p) => p.permiso !== Permiso.POS_INVENTARIO || !p.concedido)) {
-      throw new BadRequestException('A una cuenta de caja solo se le puede dar el permiso de cambiar el inventario de la tienda.');
+    // El encargado de tienda solo usa la caja: lo único que se le puede dar de más es cambiar el inventario y los precios de las tiendas.
+    if (usuario.rol === Rol.ENCARGADO_TIENDA && dto.permisos.some((p) => (p.permiso !== Permiso.POS_INVENTARIO && p.permiso !== Permiso.POS_PRECIOS) || !p.concedido)) {
+      throw new BadRequestException('A una cuenta de caja solo se le pueden dar los permisos de cambiar el inventario y los precios de la tienda.');
     }
 
     await this.usuarioPermisoRepo.delete({ usuarioId });

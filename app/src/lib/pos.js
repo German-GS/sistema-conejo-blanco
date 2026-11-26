@@ -353,6 +353,19 @@ export async function reducirFoto(archivo) {
 const guardarEntradasLocal = () => dbPut('kv', JSON.parse(JSON.stringify(pos.entradas)), 'entradas');
 
 // lineas: [{ varianteId, cantidad }]. Proveedor, número de factura y monto son obligatorios; la foto es opcional (imagen ya reducida).
+// Los precios nuevos se ven en esta caja de una vez (sin esperar a bajar el catálogo); el servidor los guarda para todas.
+async function aplicarPreciosLocales(lineas) {
+  if (!pos.catalogo || !lineas.some((l) => l.precio1 || l.precio2 || l.precio3)) return;
+  for (const l of lineas) {
+    const v = pos.catalogo.variantes.find((x) => x.varianteId === l.varianteId);
+    if (!v) continue;
+    if (l.precio1) v.precio = l.precio1;
+    if (l.precio2) v.precio2 = l.precio2;
+    if (l.precio3) v.precio3 = l.precio3;
+  }
+  await dbPut('kv', JSON.parse(JSON.stringify(pos.catalogo)), 'catalogo');
+}
+
 export async function guardarEntradaFactura({ proveedor, numeroFactura, monto, fecha, nota, lineas, foto }) {
   if (!pos.tienda) throw new Error('Esta terminal no tiene tienda asignada.');
   const prov = String(proveedor ?? '').trim().replace(/\s+/g, ' ');
@@ -367,7 +380,26 @@ export async function guardarEntradaFactura({ proveedor, numeroFactura, monto, f
   const repetida = pos.entradas.find((e) => !e.rechazada && clave(e.proveedor) === clave(prov) && clave(e.numeroFactura) === clave(numero) && e.ubicacionId === pos.tienda.id);
   if (repetida) throw new Error(`La factura ${numero} de ${prov} ya está registrada.`);
   const porVariante = new Map();
-  for (const l of utiles) porVariante.set(l.varianteId, (porVariante.get(l.varianteId) ?? 0) + Math.round(Number(l.cantidad)));
+  // Costo por par de la factura (opcional): si el producto viene en varias líneas se pondera por pares.
+  for (const l of utiles) {
+    const costo = Math.round(Number(l.costo) * 100) / 100;
+    if (l.costo !== '' && l.costo != null && !(costo > 0)) throw new Error('El costo por par debe ser mayor que cero (o déjelo vacío).');
+    const a = porVariante.get(l.varianteId) ?? { cantidad: 0, valor: 0, conCosto: 0 };
+    // Precios nuevos 1, 2 y 3 (solo con el permiso de precios): un vacío significa «no cambiar».
+    for (const k of ['precio1', 'precio2', 'precio3']) {
+      if (l[k] === '' || l[k] == null) continue;
+      const p = Math.round(Number(l[k]) * 100) / 100;
+      if (!(p >= 1)) throw new Error('Los precios deben ser mayores que cero (o déjelos como están).');
+      a[k] = p;
+    }
+    const c = Math.round(Number(l.cantidad));
+    a.cantidad += c;
+    if (costo > 0) {
+      a.valor += costo * c;
+      a.conCosto += c;
+    }
+    porVariante.set(l.varianteId, a);
+  }
   const e = {
     id: crypto.randomUUID(),
     ubicacionId: pos.tienda.id,
@@ -376,7 +408,14 @@ export async function guardarEntradaFactura({ proveedor, numeroFactura, monto, f
     monto: total,
     fecha: fecha || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Costa_Rica' }),
     nota: String(nota ?? '').trim(),
-    lineas: [...porVariante].map(([varianteId, cantidad]) => ({ varianteId, cantidad })),
+    lineas: [...porVariante].map(([varianteId, x]) => ({
+      varianteId,
+      cantidad: x.cantidad,
+      ...(x.conCosto > 0 ? { costo: Math.round((x.valor / x.conCosto) * 100) / 100 } : {}),
+      ...(x.precio1 ? { precio1: x.precio1 } : {}),
+      ...(x.precio2 ? { precio2: x.precio2 } : {}),
+      ...(x.precio3 ? { precio3: x.precio3 } : {}),
+    })),
     foto: foto || '',
     fotoSubida: false,
     enviada: false,
@@ -384,6 +423,7 @@ export async function guardarEntradaFactura({ proveedor, numeroFactura, monto, f
     error: '',
   };
   pos.entradas = [...pos.entradas, e];
+  await aplicarPreciosLocales(e.lineas);
   void registrarActividad('entrada_factura', `Factura ${numero} de ${prov}: +${e.lineas.reduce((s, l) => s + l.cantidad, 0)} pares`);
   await guardarEntradasLocal();
   await sincronizar();
@@ -391,6 +431,8 @@ export async function guardarEntradaFactura({ proveedor, numeroFactura, monto, f
   if (rechazada) {
     pos.entradas = pos.entradas.filter((x) => x !== rechazada);
     await guardarEntradasLocal();
+    // Si traía precios nuevos, esta caja los mostraba: se vuelve a bajar el catálogo para que quede lo que dice el servidor.
+    if (e.lineas.some((l) => l.precio1 || l.precio2 || l.precio3)) await descargarCatalogo();
     throw new Error(rechazada.error);
   }
 }

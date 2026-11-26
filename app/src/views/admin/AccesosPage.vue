@@ -134,7 +134,7 @@ const errorPermisos = ref('');
 // Todas las cuentas del negocio tienen permisos asignables; el vendedor usa su propia pantalla y el sistema siempre tiene todo.
 // El encargado de tienda solo usa la caja: lo único que se le puede dar es el permiso de cambiar el inventario de las tiendas.
 const admitePermisos = (u) => u.rol !== 'vendedor' && u.rol !== 'sistema';
-const ambitosDe = (u) => (u.rol === 'encargado_tienda' ? AMBITOS.map((a) => ({ ...a, valores: a.valores.filter((v) => v === 'pos.inventario') })).filter((a) => a.valores.length) : AMBITOS);
+const ambitosDe = (u) => (u.rol === 'encargado_tienda' ? AMBITOS.map((a) => ({ ...a, valores: a.valores.filter((v) => v === 'pos.inventario' || v === 'pos.precios') })).filter((a) => a.valores.length) : AMBITOS);
 const etiquetaPermiso = (valor) => PERMISOS.find((p) => p.valor === valor)?.etiqueta ?? valor;
 
 function abrirPermisos(u) {
