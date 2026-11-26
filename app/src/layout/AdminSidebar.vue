@@ -65,7 +65,7 @@ function alternar(etiqueta) {
     @mouseenter="entrar"
     @mouseleave="salir"
   >
-    <div class="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-slate-100 px-3">
+    <div class="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-slate-100 px-3" :class="{ 'lg:justify-center lg:px-0': compacto }">
       <div class="flex min-w-0 items-center gap-2.5">
         <img :src="logoMenu" alt="" class="size-9 shrink-0 object-contain" />
         <p class="truncate text-base font-bold text-slate-900" :class="{ 'lg:hidden': !expandido }">Conejo Blanco</p>
@@ -85,14 +85,14 @@ function alternar(etiqueta) {
       </button>
     </div>
 
-    <nav class="flex-1 space-y-0.5 overflow-y-auto overflow-x-hidden px-2 py-2">
+    <nav class="flex-1 space-y-0.5 overflow-y-auto overflow-x-hidden px-2 py-2" :class="{ 'barra-oculta': compacto }">
       <template v-for="fila in filas" :key="fila.etiqueta">
         <router-link
           v-if="fila.tipo === 'item'"
           :to="fila.to"
           :title="expandido ? undefined : fila.etiqueta"
           class="flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors"
-          :class="esActiva(fila, route.name) ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'"
+          :class="[esActiva(fila, route.name) ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900', compacto ? 'lg:justify-center lg:px-0' : '']"
           @click="emit('cerrar')"
         >
           <component :is="fila.icono" class="size-[18px] shrink-0" />
@@ -119,7 +119,7 @@ function alternar(etiqueta) {
               :to="item.to"
               :title="expandido ? undefined : item.etiqueta"
               class="mt-0.5 flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors"
-              :class="esActiva(item, route.name) ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'"
+              :class="[esActiva(item, route.name) ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900', compacto ? 'lg:justify-center lg:px-0' : '']"
               @click="emit('cerrar')"
             >
               <component :is="item.icono" class="size-[18px] shrink-0" />
@@ -132,3 +132,13 @@ function alternar(etiqueta) {
     </nav>
   </aside>
 </template>
+
+<style scoped>
+/* Con el menú comprimido la barra de desplazamiento le quitaba ancho y los íconos quedaban corridos. */
+.barra-oculta {
+  scrollbar-width: none;
+}
+.barra-oculta::-webkit-scrollbar {
+  display: none;
+}
+</style>

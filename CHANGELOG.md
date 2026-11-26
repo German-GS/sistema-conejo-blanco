@@ -7,6 +7,9 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.40.1 — 26 nov 2026 — Menú lateral comprimido con los íconos centrados
+- **Menú lateral comprimido.** La barra de desplazamiento de la lista le quitaba ancho y los íconos quedaban corridos hacia un lado. Ahora esa barra se oculta mientras el menú está comprimido (se sigue pudiendo bajar con la rueda o con el dedo) y los íconos y el logo quedan centrados. Con el menú expandido todo sigue igual.
+
 ## 1.40.0 — 26 nov 2026 — Inventario de tiendas con historial de entradas por factura
 - **Pestaña «Inventario» en el Panel de tiendas** (antes «Productos de tienda»). Tiene dos secciones: «Productos y precios» (lo de antes, con el permiso de catálogo) y «Entradas por factura».
 - **Historial de entradas por factura.** Cada factura registrada en las cajas con su proveedor, número, fecha, monto, tienda, quién la registró y cuándo, y la foto si la hay. Al abrirla se ven los productos con los pares, la existencia que había antes, el costo de la factura, cómo cambió el costo de la tienda (antes → después) y los precios 1, 2 y 3 que se cambiaron (antes → nuevo). Filtra por fechas, tienda y texto (proveedor, factura, código o color) y se descarga en CSV, una fila por producto.
