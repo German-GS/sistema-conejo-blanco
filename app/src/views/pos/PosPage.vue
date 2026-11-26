@@ -22,6 +22,7 @@ import NotaCreditoPos from './NotaCreditoPos.vue';
 import CierrePos from './CierrePos.vue';
 import ListaDiaPos from './ListaDiaPos.vue';
 import EntradaFacturaPanel from './EntradaFacturaPanel.vue';
+import ComprobanteEntradaPos from './ComprobanteEntradaPos.vue';
 import LibroDiarioPanel from './LibroDiarioPanel.vue';
 import LibroDiarioPos from './LibroDiarioPos.vue';
 import PedidoReposicion from './PedidoReposicion.vue';
@@ -555,6 +556,7 @@ const notaImpresion = ref(null);
 const cierreImpresion = ref(null);
 const listaDiaImpresion = ref(null);
 const libroImpresion = ref(null);
+const comprobanteImpresion = ref(null);
 async function imprimir(venta, copia = false) {
   if (copia) void registrarActividad('tiquete_reimpreso', `Reimprimió el tiquete ${numeroTexto(venta)} por ${formatearColones(venta.total)}`);
   ventaImpresion.value = venta;
@@ -583,6 +585,18 @@ async function imprimirLibroDiario(datos) {
   listaDiaImpresion.value = null;
   esReimpresion.value = false;
   void registrarActividad('libro_diario_impreso', `Imprimió el libro diario del ${datos.fecha}`);
+  await lanzarImpresion();
+}
+// Imprime el comprobante de una entrada de mercadería por factura de compra.
+async function imprimirComprobanteEntrada(datos) {
+  comprobanteImpresion.value = datos;
+  ventaImpresion.value = null;
+  notaImpresion.value = null;
+  cierreImpresion.value = null;
+  listaDiaImpresion.value = null;
+  libroImpresion.value = null;
+  esReimpresion.value = false;
+  void registrarActividad('comprobante_entrada_impreso', `Imprimió el comprobante de la factura ${datos.numeroFactura} de ${datos.proveedor}`);
   await lanzarImpresion();
 }
 // Imprime la lista consolidada del día (solo mercadería): código, color, pares y monto.
@@ -1563,7 +1577,7 @@ watch(
         </template>
 
         <template v-else-if="panel === 'inventario'">
-          <EntradaFacturaPanel v-if="!contando && puedeInventario" />
+          <EntradaFacturaPanel v-if="!contando && puedeInventario" @imprimir="imprimirComprobanteEntrada" />
           <LibroDiarioPanel v-if="!contando" @imprimir="imprimirLibroDiario" />
           <p v-if="!contando" class="mb-3 rounded-2xl bg-blue-600 p-4 text-lg text-white">Esto es lo que el sistema dice que hay en <b>esta tienda</b>. Si algo no cuadra con lo que ve en el estante, avise a la administración.</p>
           <p v-else class="mb-3 rounded-2xl bg-blue-600 p-4 text-lg text-white"><b>Conteo:</b> cuente los pares que hay en el estante y escríbalos. Si la cantidad es distinta a la del sistema, el inventario se <b>sube o se baja</b> y queda anotado con su motivo. Deje en blanco lo que no cuente.</p>
@@ -1635,6 +1649,7 @@ watch(
         <CierrePos v-else-if="cierreImpresion" :cierre="cierreImpresion" />
         <ListaDiaPos v-else-if="listaDiaImpresion" :lista="listaDiaImpresion" />
         <LibroDiarioPos v-else-if="libroImpresion" :libro="libroImpresion" />
+        <ComprobanteEntradaPos v-else-if="comprobanteImpresion" :datos="comprobanteImpresion" />
       </div>
     </Teleport>
   </div>

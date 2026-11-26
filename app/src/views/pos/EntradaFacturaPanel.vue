@@ -1,27 +1,33 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue';
-import { buscar, entradasPorEnviar, entradasRechazadas, fotoDeEntrada, fotosPorSubir, guardarEntradaFactura, listarEntradas, pos, reducirFoto, reintentarEntradas, stockDe } from '../../lib/pos.js';
+import { computed, onMounted, ref, toRef } from 'vue';
+import { borradorDeEntrada, buscar, hayBorradorEntrada, entradasPorEnviar, entradasRechazadas, fotoDeEntrada, fotosPorSubir, guardarEntradaFactura, listarEntradas, pos, reducirFoto, reintentarEntradas, stockDe } from '../../lib/pos.js';
 import { formatearColones } from '../../lib/format.js';
+import { confirmar } from '../../lib/confirmar.js';
 import { useAuthStore } from '../../stores/auth.js';
 
 // Entrada de mercadería por factura de compra. Solo sube el inventario de la tienda: no genera asientos, pagos ni cambios al cierre de caja.
 // Proveedor, número de factura y monto son obligatorios; la foto de la factura es opcional.
+// Lo que se va anotando queda guardado solo (borrador): se puede salir a cobrar, recargar o cerrar sesión y al volver sigue donde quedó.
 // El costo por par de cada producto es opcional: si se indica, actualiza el costo promedio de la tienda (precio de venta no se toca).
 const hoyCR = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Costa_Rica' });
 const auth = useAuthStore();
 // Quien tiene el permiso de precios puede fijar los precios 1, 2 y 3 (valen para todas las tiendas); los demás solo los ven.
 const puedePrecios = computed(() => auth.tienePermiso('pos.precios'));
-const abierto = ref(false);
+const emit = defineEmits(['imprimir']);
+// El borrador vive en la lógica de la caja (se guarda en esta computadora), no en esta pantalla.
+const borrador = borradorDeEntrada();
+const abierto = toRef(borrador, 'abierto');
 const historial = ref([]);
 const error = ref('');
 const ok = ref('');
 const enviando = ref(false);
-const foto = ref('');
+const foto = toRef(borrador, 'foto');
 const procesandoFoto = ref(false);
 const verFoto = ref(null);
-const form = reactive({ proveedor: '', numeroFactura: '', monto: '', fecha: hoyCR(), nota: '' });
+const form = borrador.form;
 const texto = ref('');
-const lineas = ref([]);
+const lineas = toRef(borrador, 'lineas');
+const recuperada = ref(false);
 
 const resultados = computed(() => (texto.value.trim().length >= 2 ? buscar(texto.value, 8, true) : []));
 const pares = computed(() => lineas.value.reduce((a, l) => a + (Math.round(Number(l.cantidad)) || 0), 0));
@@ -74,11 +80,58 @@ async function cargar() {
     /* el historial es solo para consultar */
   }
 }
+// Comprobante de lo que se está registrando (para imprimir apenas se acepta): proveedor, factura, productos, pares y precios cambiados.
+const ultimoComprobante = ref(null);
+function armarComprobante() {
+  return {
+    tienda: pos.tienda?.nombre ?? '',
+    proveedor: form.proveedor.trim().replace(/\s+/g, ' '),
+    numeroFactura: form.numeroFactura.trim(),
+    fechaFactura: form.fecha || hoyCR(),
+    monto: Number(form.monto),
+    nota: form.nota.trim(),
+    registradaEn: new Date().toISOString(),
+    usuario: auth.usuario?.nombre ?? '',
+    lineas: lineas.value.map((l) => {
+      const nuevos = preciosDe(l);
+      return {
+        codigo: l.codigo,
+        color: l.color,
+        nombre: l.nombre,
+        pares: Math.round(Number(l.cantidad)) || 0,
+        costo: Number(l.costo) > 0 ? Number(l.costo) : null,
+        precios: ['precio1', 'precio2', 'precio3'].map((k, i) => (nuevos[k] ? { n: i + 1, antes: l.orig[i] === '' ? null : Number(l.orig[i]), despues: Number(nuevos[k]) } : null)).filter(Boolean),
+      };
+    }),
+  };
+}
+// Reimprimir una factura ya registrada, con lo que guardó el servidor.
+function comprobanteDe(e) {
+  return {
+    tienda: pos.tienda?.nombre ?? '',
+    proveedor: e.proveedor,
+    numeroFactura: e.numeroFactura,
+    fechaFactura: e.fecha,
+    monto: e.monto,
+    nota: e.nota ?? '',
+    registradaEn: e.creadoEn,
+    usuario: e.usuario ?? '',
+    lineas: (e.lineas ?? []).map((l) => ({
+      codigo: l.codigo,
+      color: l.color,
+      nombre: l.nombre,
+      pares: l.pares,
+      costo: l.costo,
+      precios: [1, 2, 3].map((n) => (l[`precio${n}`] ? { n, antes: l[`precio${n}Antes`] ?? null, despues: l[`precio${n}`] } : null)).filter(Boolean),
+    })),
+  };
+}
 async function guardar() {
   error.value = '';
   ok.value = '';
   enviando.value = true;
   try {
+    const comprobante = armarComprobante();
     await guardarEntradaFactura({
       proveedor: form.proveedor,
       numeroFactura: form.numeroFactura,
@@ -88,6 +141,8 @@ async function guardar() {
       lineas: lineas.value.map((l) => ({ varianteId: l.varianteId, cantidad: l.cantidad, costo: l.costo, ...preciosDe(l) })),
       foto: foto.value,
     });
+    ultimoComprobante.value = comprobante;
+    recuperada.value = false;
     ok.value = `Factura ${form.numeroFactura.trim()} registrada: ${pares.value} pares sumados al inventario.`;
     lineas.value = [];
     foto.value = '';
@@ -112,7 +167,38 @@ async function mirar(e) {
     error.value = err instanceof Error ? err.message : 'No se pudo abrir la foto.';
   }
 }
-onMounted(cargar);
+// Al volver: si había una factura a medias se abre sola, con los productos al día (nombre, costo y precios que hoy tiene el catálogo).
+function recuperar() {
+  const catalogo = new Map((pos.catalogo?.variantes ?? []).map((v) => [v.varianteId, v]));
+  const vigentes = [];
+  for (const l of lineas.value) {
+    const v = catalogo.get(l.varianteId);
+    if (!v) continue; // el producto ya no está en el catálogo
+    const nuevos = [v.precio ?? '', v.precio2 ?? '', v.precio3 ?? ''];
+    ['precio1', 'precio2', 'precio3'].forEach((k, i) => {
+      if (String(l[k]) === String(l.orig?.[i] ?? '')) l[k] = nuevos[i]; // el precio que no se tocó se actualiza al de hoy
+    });
+    l.orig = nuevos;
+    Object.assign(l, { codigo: v.codigo, color: v.color, nombre: v.nombre, aplicaPromo: !!v.aplicaPromo, aplicaMayorista: !!v.aplicaMayorista, costoActual: Number(v.piso) > 0 ? Number(v.piso) : null });
+    vigentes.push(l);
+  }
+  if (vigentes.length !== lineas.value.length) lineas.value = vigentes;
+  if (hayBorradorEntrada(borrador)) {
+    abierto.value = true;
+    recuperada.value = true;
+  }
+}
+async function descartar() {
+  if (!(await confirmar('¿Borrar la factura que tiene a medias? Se pierde lo que ya anotó y no se puede recuperar.', { aceptar: 'Sí, empezar de nuevo', peligro: true }))) return;
+  lineas.value = [];
+  foto.value = '';
+  Object.assign(form, { proveedor: '', numeroFactura: '', monto: '', nota: '', fecha: hoyCR() });
+  recuperada.value = false;
+}
+onMounted(() => {
+  recuperar();
+  void cargar();
+});
 </script>
 
 <template>
@@ -129,6 +215,10 @@ onMounted(cargar);
     <button v-if="!abierto" type="button" class="w-full rounded-xl bg-slate-800 px-4 py-3 text-base font-bold text-white hover:bg-slate-900" @click="abierto = true">Registrar factura de compra</button>
 
     <div v-else class="space-y-3">
+      <p v-if="recuperada" class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-blue-100 px-3 py-2 text-sm font-semibold text-blue-900">
+        <span>Esta es la factura que tenía a medias: siga donde quedó.</span>
+        <button type="button" class="font-bold underline" @click="descartar">Empezar de nuevo</button>
+      </p>
       <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <input v-model="form.proveedor" type="text" maxlength="120" placeholder="Nombre del proveedor (obligatorio)" class="input" />
         <input v-model="form.numeroFactura" type="text" maxlength="60" placeholder="Número de factura (obligatorio)" class="input" />
@@ -196,13 +286,19 @@ onMounted(cargar);
         <button type="button" class="flex-[2] rounded-xl bg-green-600 px-4 py-3 text-lg font-extrabold text-white hover:bg-green-700 disabled:bg-slate-300" :disabled="enviando || procesandoFoto" @click="guardar">{{ enviando ? 'Guardando…' : 'REGISTRAR ENTRADA' }}</button>
       </div>
     </div>
-    <p v-if="ok" class="mt-2 rounded-xl bg-green-100 px-3 py-2 text-base font-bold text-green-800">{{ ok }}</p>
+    <div v-if="ok" class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-green-100 px-3 py-2">
+      <p class="text-base font-bold text-green-800">{{ ok }}</p>
+      <button v-if="ultimoComprobante" type="button" class="rounded-xl bg-green-700 px-4 py-2 text-base font-extrabold text-white hover:bg-green-800" @click="emit('imprimir', ultimoComprobante)">IMPRIMIR COMPROBANTE</button>
+    </div>
 
     <div v-if="historial.length" class="mt-4">
       <p class="text-sm font-extrabold text-slate-800">Últimas facturas registradas</p>
       <div v-for="e in historial.slice(0, 10)" :key="e.id" class="mt-1 flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm">
         <span><b>{{ e.proveedor }}</b> · factura {{ e.numeroFactura }} · {{ e.fecha }}<span class="block text-slate-500">{{ e.pares }} pares · {{ formatearColones(e.monto) }} · {{ e.usuario ?? '' }}</span></span>
-        <button v-if="e.tieneFoto" type="button" class="font-bold text-blue-700 underline" @click="mirar(e)">Ver foto</button>
+        <span class="flex shrink-0 gap-3">
+          <button type="button" class="font-bold text-blue-700 underline" @click="emit('imprimir', comprobanteDe(e))">Imprimir</button>
+          <button v-if="e.tieneFoto" type="button" class="font-bold text-blue-700 underline" @click="mirar(e)">Ver foto</button>
+        </span>
       </div>
     </div>
 

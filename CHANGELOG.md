@@ -7,6 +7,13 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.41.0 — 26 nov 2026 — Factura de compra con borrador automático y comprobante imprimible
+- **La factura que se está cargando se guarda sola.** Proveedor, número, monto, fecha, nota, productos con sus pares, costos y precios, y la foto se guardan en la computadora mientras se escriben, sin ningún botón. Si la persona sale a cobrar, recarga la página o cierra la sesión, al volver a Inventario la factura se abre sola, donde quedó. Los productos se actualizan con el nombre, costo y precios de ese momento (un precio que no se tocó toma el de hoy; uno que se cambió se respeta) y se avisa que es la factura a medias. «Empezar de nuevo» la borra, con confirmación. Dura 7 días y es por tienda. Funciona sin internet. Al registrarla bien, el borrador se limpia.
+- **Comprobante de entrada de mercadería (80 mm).** Apenas se acepta la factura aparece «IMPRIMIR COMPROBANTE»: comercio, número de factura y fecha, monto, cada producto con sus pares y costo, los precios que cambiaron (antes → nuevo) o «Precios sin cambio», total de pares, quién la registró y cuándo, y líneas para firmar «Recibido por» y «Revisado por». Es un documento interno, no es factura ni mueve dinero.
+- **Reimprimir.** En «Últimas facturas registradas» cada factura tiene «Imprimir» (ahora son las últimas 30 y el servidor manda también sus productos). La reimpresión usa lo guardado por el servidor.
+- **Actividad:** quedan anotadas la impresión del comprobante.
+- **Nota técnica:** sin cambios de base de datos nuevos; el servidor solo devuelve más datos en la lectura de entradas de la caja.
+
 ## 1.40.1 — 26 nov 2026 — Menú lateral comprimido con los íconos centrados
 - **Menú lateral comprimido.** La barra de desplazamiento de la lista le quitaba ancho y los íconos quedaban corridos hacia un lado. Ahora esa barra se oculta mientras el menú está comprimido (se sigue pudiendo bajar con la rueda o con el dedo) y los íconos y el logo quedan centrados. Con el menú expandido todo sigue igual.
 

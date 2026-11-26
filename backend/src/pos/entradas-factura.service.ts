@@ -262,6 +262,11 @@ export class EntradasFacturaService {
        ORDER BY e.creado_en DESC LIMIT 300`,
       [desde, hasta, f.ubicacionId ?? null, patron],
     );
+    return this.conLineas(entradas);
+  }
+
+  // Agrega a cada entrada sus productos: pares, existencia anterior, costo y precios (antes y después).
+  private async conLineas<T extends { id: string }>(entradas: T[]) {
     if (!entradas.length) return [];
     const lineas = await this.dataSource.query(
       `SELECT l.entrada_id AS "entradaId", l.variante_id AS "varianteId", l.codigo, l.color, p.nombre, l.cantidad::int AS pares,
@@ -271,11 +276,11 @@ export class EntradasFacturaService {
        FROM entrada_factura_tienda_lineas l
        LEFT JOIN variantes_producto v ON v.id = l.variante_id LEFT JOIN productos p ON p.id = v.producto_id
        WHERE l.entrada_id = ANY($1::uuid[]) ORDER BY l.codigo, l.color`,
-      [entradas.map((e: { id: string }) => e.id)],
+      [entradas.map((e) => e.id)],
     );
     const porEntrada = new Map<string, unknown[]>();
     for (const l of lineas as Array<{ entradaId: string }>) porEntrada.set(l.entradaId, [...(porEntrada.get(l.entradaId) ?? []), l]);
-    return entradas.map((e: { id: string }) => ({ ...e, lineas: porEntrada.get(e.id) ?? [] }));
+    return entradas.map((e) => ({ ...e, lineas: porEntrada.get(e.id) ?? [] }));
   }
 
   async fotoHistorial(id: string): Promise<{ foto: string | null }> {
@@ -284,16 +289,17 @@ export class EntradasFacturaService {
     return { foto: e.foto ?? null };
   }
 
-  // Últimas entradas de una tienda (sin la foto).
+  // Últimas entradas de una tienda (sin la foto), con sus productos para poder reimprimir el comprobante.
   async listar(usuario: UsuarioConPermisos, ubicacionId: string) {
     await this.exigirPermisoYTienda(usuario, ubicacionId);
-    return this.dataSource.query(
+    const entradas = await this.dataSource.query(
       `SELECT e.id, e.proveedor_nombre AS "proveedor", e.numero_factura AS "numeroFactura", e.fecha::text AS fecha, e.monto::float8 AS monto,
               e.nota, (e.foto IS NOT NULL) AS "tieneFoto", e.creado_en AS "creadoEn", u.nombre AS "usuario",
               (SELECT COALESCE(SUM(l.cantidad), 0)::int FROM entrada_factura_tienda_lineas l WHERE l.entrada_id = e.id) AS pares
        FROM entradas_factura_tienda e LEFT JOIN usuarios u ON u.id = e.creada_por_id
-       WHERE e.ubicacion_id = $1 ORDER BY e.creado_en DESC LIMIT 100`,
+       WHERE e.ubicacion_id = $1 ORDER BY e.creado_en DESC LIMIT 30`,
       [ubicacionId],
     );
+    return this.conLineas(entradas);
   }
 }

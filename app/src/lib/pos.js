@@ -1,4 +1,4 @@
-import { computed, reactive } from 'vue';
+import { computed, reactive, watch } from 'vue';
 import { api, ApiError, getToken } from './api.js';
 import { dbAll, dbDelete, dbGet, dbPut } from './posDb.js';
 import { descargarRespaldo, hacerCuantoDesdeRespaldo, restaurarRespaldo } from './respaldo.js';
@@ -24,6 +24,7 @@ export const pos = reactive({
   recepciones: [], // mercadería aceptada en la tienda que aún no se envió al servidor
   ajustes: [], // ajustes de inventario (suben o bajan) que aún no se enviaron
   entradas: [], // facturas de compra (entradas de mercadería) que aún no se enviaron o cuya foto falta subir
+  borradorEntrada: null, // factura de compra que se está cargando (se guarda sola para poder salir y volver)
   ultimoNumeroOrden: 0,
   enLinea: typeof navigator === 'undefined' ? true : navigator.onLine,
   sincronizando: false,
@@ -152,6 +153,7 @@ async function cargarLocal() {
   pos.recepciones = (await dbGet('kv', 'recepciones')) ?? [];
   pos.ajustes = (await dbGet('kv', 'ajustes')) ?? [];
   pos.entradas = (await dbGet('kv', 'entradas')) ?? [];
+  pos.borradorEntrada = (await dbGet('kv', 'borradorEntrada')) ?? null;
   pos.caja = cajaAbiertaDe(pos.tienda?.id);
 }
 
@@ -365,6 +367,32 @@ async function aplicarPreciosLocales(lineas) {
   }
   await dbPut('kv', JSON.parse(JSON.stringify(pos.catalogo)), 'catalogo');
 }
+
+// ---- Borrador de la factura de compra: lo que la persona va anotando se guarda solo en esta computadora (también sin internet)
+// y se recupera al volver a la pantalla, aunque haya salido a cobrar, recargado o cerrado la sesión. Dura 7 días.
+const DIAS_BORRADOR = 7;
+const hoyCR = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Costa_Rica' });
+const borradorEntradaVacio = (tiendaId) => ({ tiendaId, abierto: false, form: { proveedor: '', numeroFactura: '', monto: '', fecha: hoyCR(), nota: '' }, lineas: [], foto: '', guardadoEn: Date.now() });
+export const hayBorradorEntrada = (b) => !!b && (b.lineas.length > 0 || !!b.foto || ['proveedor', 'numeroFactura', 'monto', 'nota'].some((k) => String(b.form?.[k] ?? '').trim() !== ''));
+// El borrador de esta tienda (si no hay, o es de otra tienda o está vencido, uno vacío). Siempre es el mismo objeto reactivo.
+export function borradorDeEntrada() {
+  const b = pos.borradorEntrada;
+  if (!b || b.tiendaId !== pos.tienda?.id || Date.now() - (b.guardadoEn ?? 0) > DIAS_BORRADOR * 86_400_000) pos.borradorEntrada = borradorEntradaVacio(pos.tienda?.id);
+  return pos.borradorEntrada;
+}
+let temporizadorBorrador = null;
+watch(
+  () => pos.borradorEntrada,
+  (b) => {
+    clearTimeout(temporizadorBorrador);
+    temporizadorBorrador = setTimeout(() => {
+      // Sin tocar el borrador mismo (si no, este vigilante se dispararía solo): la hora de guardado va en la copia.
+      const guardar = hayBorradorEntrada(b) ? dbPut('kv', { ...JSON.parse(JSON.stringify(b)), guardadoEn: Date.now() }, 'borradorEntrada') : dbDelete('kv', 'borradorEntrada');
+      void Promise.resolve(guardar).catch(() => {});
+    }, 500);
+  },
+  { deep: true },
+);
 
 export async function guardarEntradaFactura({ proveedor, numeroFactura, monto, fecha, nota, lineas, foto }) {
   if (!pos.tienda) throw new Error('Esta terminal no tiene tienda asignada.');
