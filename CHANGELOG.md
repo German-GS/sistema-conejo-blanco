@@ -7,6 +7,14 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.40.0 — 26 nov 2026 — Inventario de tiendas con historial de entradas por factura
+- **Pestaña «Inventario» en el Panel de tiendas** (antes «Productos de tienda»). Tiene dos secciones: «Productos y precios» (lo de antes, con el permiso de catálogo) y «Entradas por factura».
+- **Historial de entradas por factura.** Cada factura registrada en las cajas con su proveedor, número, fecha, monto, tienda, quién la registró y cuándo, y la foto si la hay. Al abrirla se ven los productos con los pares, la existencia que había antes, el costo de la factura, cómo cambió el costo de la tienda (antes → después) y los precios 1, 2 y 3 que se cambiaron (antes → nuevo). Filtra por fechas, tienda y texto (proveedor, factura, código o color) y se descarga en CSV, una fila por producto.
+- **Solo para la oficina.** Se ve con el permiso de ver el punto de venta; no está en la caja.
+- **Constancia nueva.** Desde esta versión cada línea de factura guarda la existencia anterior, el costo de la tienda antes y después y los precios anteriores. Las facturas registradas antes muestran solo lo que se guardó entonces (pares, y costo y precios si los traían).
+- **Actividad:** la entrada por factura ahora se muestra como «Entrada por factura de compra» en vez del nombre técnico.
+- **Nota técnica (antes de activar):** con respaldo. El servidor agrega solo las columnas nuevas de la línea de factura; son opcionales y compatibles con la versión anterior.
+
 ## 1.39.0 — 26 nov 2026 — Costo y precios 1, 2 y 3 al registrar una factura de compra
 - **Costo por par en la entrada por factura.** Cada producto de la factura tiene un campo opcional «Costo por par». Si se anota, el costo promedio de esa mercadería en la tienda se recalcula ponderando por pares (lo que ya había a su costo más lo que entra al costo de la factura). Ese costo es el que usan el costo de las ventas, el piso del precio en caja y el Análisis. Sin costo, el costo del producto no cambia. La caja muestra el costo actual y cómo quedaría.
 - **Precios 1 (detalle), 2 (promoción) y 3 (mayorista) en la misma pantalla.** Con el permiso nuevo, quien registra la factura puede ajustar los tres precios; solo se guardan los que cambia. Los precios valen para todas las tiendas (son del producto y color, no de una tienda). El servidor rechaza cualquier precio por debajo del costo (redondeado hacia arriba) y, si la factura se rechaza, no se guarda nada de ella. La caja avisa cuando, con el costo nuevo, algún precio queda por debajo del costo y no se podría cobrar.

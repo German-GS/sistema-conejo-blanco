@@ -90,4 +90,25 @@ export class EntradaFacturaTiendaLinea {
 
   @Column({ type: 'decimal', name: 'precio_3', precision: 12, scale: 2, nullable: true })
   precio3: string | null;
+
+  // Lo que había antes y lo que quedó, para el historial: costo promedio de la tienda (solo si la factura trajo costo)
+  // y los precios que tenía el producto antes de cambiarlos.
+  @Column({ type: 'decimal', name: 'costo_antes', precision: 12, scale: 2, nullable: true })
+  costoAntes: string | null;
+
+  @Column({ type: 'decimal', name: 'costo_despues', precision: 12, scale: 2, nullable: true })
+  costoDespues: string | null;
+
+  @Column({ type: 'decimal', name: 'precio_1_antes', precision: 12, scale: 2, nullable: true })
+  precio1Antes: string | null;
+
+  @Column({ type: 'decimal', name: 'precio_2_antes', precision: 12, scale: 2, nullable: true })
+  precio2Antes: string | null;
+
+  @Column({ type: 'decimal', name: 'precio_3_antes', precision: 12, scale: 2, nullable: true })
+  precio3Antes: string | null;
+
+  // Existencia de la tienda antes de la entrada.
+  @Column({ type: 'int', name: 'existencia_antes', nullable: true })
+  existenciaAntes: number | null;
 }

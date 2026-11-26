@@ -168,16 +168,24 @@ export class EntradasFacturaService {
           const precios = porVariante.get(l.varianteId)?.precios ?? {};
           const hayPrecios = precios.p1 !== undefined || precios.p2 !== undefined || precios.p3 !== undefined;
           let costoEfectivo: number | null = null;
+          const constancia: Partial<EntradaFacturaTiendaLinea> = {};
+          const stock = await manager.findOne(StockUbicacion, { where: { ubicacionId: tienda.id, varianteId: l.varianteId }, lock: { mode: 'pessimistic_write' } });
+          if (stock) constancia.existenciaAntes = Math.max(stock.cantidad - l.cantidad, 0);
           if (costo !== undefined || hayPrecios) {
-            const stock = await manager.findOne(StockUbicacion, { where: { ubicacionId: tienda.id, varianteId: l.varianteId }, lock: { mode: 'pessimistic_write' } });
-            const variante = await manager.findOne(VarianteProducto, { where: { id: l.varianteId }, select: { id: true, costo: true } });
+            const variante = await manager.findOne(VarianteProducto, { where: { id: l.varianteId }, select: { id: true, costo: true, precioTienda: true, precioTienda2: true, precioTienda3: true } });
+            constancia.precio1Antes = variante?.precioTienda ?? null;
+            constancia.precio2Antes = variante?.precioTienda2 ?? null;
+            constancia.precio3Antes = variante?.precioTienda3 ?? null;
             const costoAntes = stock?.costoPromedio ? Number(stock.costoPromedio) : variante?.costo ? Number(variante.costo) : null;
             costoEfectivo = costoAntes;
             if (costo !== undefined && stock) {
               costoEfectivo = costoPromedioNuevo(stock.cantidad - l.cantidad, costoAntes, l.cantidad, costo);
               await manager.update(StockUbicacion, stock.id, { costoPromedio: costoEfectivo.toFixed(2) });
+              constancia.costoAntes = costoAntes === null ? null : costoAntes.toFixed(2);
+              constancia.costoDespues = costoEfectivo.toFixed(2);
             }
           }
+          if (Object.keys(constancia).length) await manager.update(EntradaFacturaTiendaLinea, { entradaId: e.id, varianteId: l.varianteId }, constancia);
           if (hayPrecios) {
             const error = errorDePrecios(precios, costoEfectivo);
             if (error) throw new Error(`${l.codigo} ${l.color}: ${error}`);
@@ -222,6 +230,57 @@ export class EntradasFacturaService {
     const [e] = await this.dataSource.query(`SELECT ubicacion_id AS "ubicacionId", foto FROM entradas_factura_tienda WHERE id = $1`, [id]);
     if (!e) throw new NotFoundException('La entrada no existe.');
     await this.exigirPermisoYTienda(usuario, e.ubicacionId);
+    return { foto: e.foto ?? null };
+  }
+
+  // Historial para la oficina (Panel de tiendas → Inventario): cada factura con sus productos, lo que había antes y lo que se aplicó.
+  // Filtra por la fecha en que se registró (hora de Costa Rica), tienda y un texto (proveedor, número de factura, código o color).
+  async historial(f: { desde?: string; hasta?: string; ubicacionId?: string; texto?: string }) {
+    const fecha = (v: string | undefined, nombre: string): string | null => {
+      if (!v) return null;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(v))) throw new BadRequestException(`La fecha «${nombre}» no es válida.`);
+      return v;
+    };
+    const desde = fecha(f.desde, 'desde');
+    const hasta = fecha(f.hasta, 'hasta');
+    if (desde && hasta && desde > hasta) throw new BadRequestException('La fecha «desde» no puede ser posterior a «hasta».');
+    if (f.ubicacionId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(f.ubicacionId)) throw new BadRequestException('La tienda no es válida.');
+    const texto = f.texto?.trim().slice(0, 80) ?? '';
+    const patron = texto ? `%${texto.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
+    const entradas = await this.dataSource.query(
+      `SELECT e.id, e.ubicacion_id AS "ubicacionId", ub.nombre AS tienda, ub.codigo AS "tiendaCodigo", e.proveedor_nombre AS proveedor, e.numero_factura AS "numeroFactura",
+              e.fecha::text AS fecha, e.monto::float8 AS monto, e.nota, (e.foto IS NOT NULL) AS "tieneFoto", e.creado_en AS "creadoEn", u.nombre AS usuario,
+              EXISTS (SELECT 1 FROM entrada_factura_tienda_lineas l JOIN variantes_producto v ON v.id = l.variante_id JOIN productos p ON p.id = v.producto_id WHERE l.entrada_id = e.id AND p.es_prueba) AS prueba
+       FROM entradas_factura_tienda e
+       JOIN ubicaciones ub ON ub.id = e.ubicacion_id
+       LEFT JOIN usuarios u ON u.id = e.creada_por_id
+       WHERE ($1::date IS NULL OR (e.creado_en AT TIME ZONE 'America/Costa_Rica')::date >= $1::date)
+         AND ($2::date IS NULL OR (e.creado_en AT TIME ZONE 'America/Costa_Rica')::date <= $2::date)
+         AND ($3::uuid IS NULL OR e.ubicacion_id = $3::uuid)
+         AND ($4::text IS NULL OR e.proveedor_nombre ILIKE $4 OR e.numero_factura ILIKE $4
+              OR EXISTS (SELECT 1 FROM entrada_factura_tienda_lineas l WHERE l.entrada_id = e.id AND (l.codigo ILIKE $4 OR l.color ILIKE $4)))
+       ORDER BY e.creado_en DESC LIMIT 300`,
+      [desde, hasta, f.ubicacionId ?? null, patron],
+    );
+    if (!entradas.length) return [];
+    const lineas = await this.dataSource.query(
+      `SELECT l.entrada_id AS "entradaId", l.variante_id AS "varianteId", l.codigo, l.color, p.nombre, l.cantidad::int AS pares,
+              l.existencia_antes AS "existenciaAntes", l.costo::float8 AS costo, l.costo_antes::float8 AS "costoAntes", l.costo_despues::float8 AS "costoDespues",
+              l.precio_1::float8 AS precio1, l.precio_2::float8 AS precio2, l.precio_3::float8 AS precio3,
+              l.precio_1_antes::float8 AS "precio1Antes", l.precio_2_antes::float8 AS "precio2Antes", l.precio_3_antes::float8 AS "precio3Antes"
+       FROM entrada_factura_tienda_lineas l
+       LEFT JOIN variantes_producto v ON v.id = l.variante_id LEFT JOIN productos p ON p.id = v.producto_id
+       WHERE l.entrada_id = ANY($1::uuid[]) ORDER BY l.codigo, l.color`,
+      [entradas.map((e: { id: string }) => e.id)],
+    );
+    const porEntrada = new Map<string, unknown[]>();
+    for (const l of lineas as Array<{ entradaId: string }>) porEntrada.set(l.entradaId, [...(porEntrada.get(l.entradaId) ?? []), l]);
+    return entradas.map((e: { id: string }) => ({ ...e, lineas: porEntrada.get(e.id) ?? [] }));
+  }
+
+  async fotoHistorial(id: string): Promise<{ foto: string | null }> {
+    const [e] = await this.dataSource.query(`SELECT foto FROM entradas_factura_tienda WHERE id = $1`, [id]);
+    if (!e) throw new NotFoundException('La entrada no existe.');
     return { foto: e.foto ?? null };
   }
 

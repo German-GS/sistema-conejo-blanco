@@ -58,6 +58,21 @@ export class PosController {
     return this.entradasFactura.listar(usuario, ubicacionId);
   }
 
+  // Historial de entradas por factura para la oficina (Panel de tiendas → Inventario).
+  @Get('entradas-factura-historial')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions(Permiso.POS_VER)
+  historialEntradas(@Query('desde') desde?: string, @Query('hasta') hasta?: string, @Query('ubicacionId') ubicacionId?: string, @Query('texto') texto?: string) {
+    return this.entradasFactura.historial({ desde, hasta, ubicacionId, texto });
+  }
+
+  @Get('entradas-factura-historial/:id/foto')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions(Permiso.POS_VER)
+  fotoHistorialEntrada(@Param('id', ParseUUIDPipe) id: string) {
+    return this.entradasFactura.fotoHistorial(id);
+  }
+
   @Post('entradas-factura/:id/foto')
   @UseGuards(RolesGuard)
   @RequireRole(Rol.ENCARGADO_TIENDA, Rol.ADMINISTRACION)

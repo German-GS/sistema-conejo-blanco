@@ -5,7 +5,7 @@ import { useAuthStore } from '../../stores/auth.js';
 import PosVentasTab from './pos/PosVentasTab.vue';
 import PosCajasTab from './pos/PosCajasTab.vue';
 import AlertasInventario from './pos/AlertasInventario.vue';
-import PosProductosTab from './pos/PosProductosTab.vue';
+import InventarioTiendaTab from './pos/InventarioTiendaTab.vue';
 import PosConfigTab from './pos/PosConfigTab.vue';
 import PosPerfilesTienda from './pos/PosPerfilesTienda.vue';
 import OrdenesTiendaTab from './pos/OrdenesTiendaTab.vue';
@@ -27,7 +27,7 @@ const PESTANAS = [
   ['resumen', 'Resumen por tienda'],
   ['rebajas', 'Rebajas en caja'],
   ['alertas', 'Alertas de inventario'],
-  ...(auth.tienePermiso('catalogo.gestionar') ? [['productos', 'Productos de tienda']] : []),
+  ['inventario', 'Inventario'],
   ['config', 'Configuración'],
 ];
 const pestana = ref(sessionStorage.getItem('cb-tienda-pestana') ?? 'ventas');
@@ -70,7 +70,7 @@ onMounted(async () => {
       </div>
       <AlertasInventario :ubicacion-id="filtroAlertas" />
     </div>
-    <PosProductosTab v-else-if="pestana === 'productos'" :ubicaciones="tiendas" />
+    <InventarioTiendaTab v-else-if="pestana === 'inventario'" :ubicaciones="tiendas" />
     <template v-else-if="pestana === 'config'">
       <PosPerfilesTienda />
       <PosConfigTab />

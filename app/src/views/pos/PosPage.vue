@@ -88,7 +88,8 @@ const invPares = computed(() => invFilas.value.reduce((a, v) => a + Math.max(sto
 // La administración puede ir directo a ponerle precio a lo que ya está en la tienda.
 function irAPrecios() {
   try {
-    sessionStorage.setItem('cb-tienda-pestana', 'productos');
+    sessionStorage.setItem('cb-tienda-pestana', 'inventario');
+    sessionStorage.setItem('cb-tienda-inventario', 'productos');
   } catch {
     /* sin sessionStorage solo abre la primera pestaña */
   }
