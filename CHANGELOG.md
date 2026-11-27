@@ -7,6 +7,14 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.44.0 — 27 nov 2026 — Corregir la forma de pago de un tiquete
+- **Panel de tiendas → Ventas → abrir un tiquete → «Corregir forma de pago».** Para cuando se cobró con un medio y era otro (por ejemplo, se anotó efectivo y el cliente pagó con tarjeta). Se cambia el medio de cada pago (efectivo, tarjeta, SINPE o transferencia), con su voucher o comprobante, y un motivo. No cambia los productos, el monto ni el inventario: sale un solo tiquete, sin nota de crédito ni tiquete repetido.
+- **El libro y el cierre se ajustan solos.** Se reversa el asiento del ingreso y se hace otro con el medio correcto (el costo de ventas no se toca), y el efectivo que la caja espera al cerrar ya no cuenta ese pago. La computadora de la tienda se entera en un par de minutos, igual que con las anulaciones.
+- **Solo mientras la caja del tiquete siga abierta.** Un cierre ya hecho guardó lo que había y no se cambia; en ese caso el Panel lo dice y lo que corresponde es anular y rehacer el tiquete. Tampoco se cambian los pagos con nota de crédito, ni un efectivo que tuvo vuelto, ni un tiquete anulado o de un mes ya cerrado.
+- **Permiso:** el mismo de anular tiquetes («Gestionar el punto de venta»). Queda anotado en Actividad como «forma_pago_corregida», con el antes y el después.
+- **Por qué:** el 27 de noviembre se anotó un tiquete en efectivo que era con tarjeta; se hizo una nota de crédito y un tiquete nuevo, y quedó efectivo de más en el cierre y una nota con saldo. La nota de crédito de esta tienda deja saldo a favor, no devuelve dinero, así que no sirve para corregir la forma de pago.
+- **Nota técnica:** sin cambios en la base de datos; ruta nueva en el servidor.
+
 ## 1.43.0 — 27 nov 2026 — Vigilancia de la impresión de tiquetes en el Panel de tiendas
 - **Pestaña «Impresión» en el Panel de tiendas.** La caja no puede saber si el papel salió; la pestaña lo mide con lo que sí queda anotado. Muestra el porcentaje de ventas **sin tarjeta** que hubo que reimprimir (con tarjeta se reimprime a propósito para la copia del comercio, así que se separa), cuántos tiquetes se reimprimieron **2 o más veces** (señal de impresora pegada o desconectada) y cuántas copias del comercio se sacaron con el botón nuevo.
 - **Semáforo.** Hasta 10 % «Bien», de 10 % a 20 % «Para vigilar», más de 20 % «Alto: revisar el equipo». Con menos de 20 ventas sin tarjeta dice que hay pocos datos. En producción, del 24 al 26 de noviembre, quedó en 12,1 % (66 ventas sin tarjeta, 8 reimpresas). Los límites son una referencia, no una medida del fabricante.

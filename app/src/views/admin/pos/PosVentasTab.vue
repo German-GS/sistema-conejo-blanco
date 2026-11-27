@@ -28,6 +28,43 @@ const detalle = ref(null);
 const motivo = ref('');
 const anulando = ref(false);
 
+// Corregir la forma de pago de un tiquete cobrado con otro medio por error (solo mientras su caja siga abierta).
+const MEDIOS_CORREGIBLES = [['efectivo', 'Efectivo'], ['tarjeta', 'Tarjeta'], ['sinpe', 'SINPE Móvil'], ['transferencia', 'Transferencia']];
+const corrigiendo = ref(false);
+const guardandoPago = ref(false);
+const cambios = ref([]);
+const motivoPago = ref('');
+const puedeCorregirPago = computed(() => detalle.value?.estado === 'vigente' && !detalle.value.cajaCerrada && auth.tienePermiso('pos.gestionar') && detalle.value.pagos.some((p) => p.medio !== 'nota_credito'));
+function empezarCorreccion() {
+  cambios.value = detalle.value.pagos.map((p) => ({ pagoId: p.id, medio: p.medio, referencia: p.referencia ?? '', original: p.medio, referenciaOriginal: p.referencia ?? '', fijo: p.medio === 'nota_credito' }));
+  motivoPago.value = '';
+  error.value = '';
+  corrigiendo.value = true;
+}
+const hayCambioPago = computed(() => cambios.value.some((c) => !c.fijo && (c.medio !== c.original || (c.medio !== 'efectivo' && c.referencia.trim() !== c.referenciaOriginal))));
+async function guardarFormaPago() {
+  if (!hayCambioPago.value) return (error.value = 'No ha cambiado nada.');
+  if (motivoPago.value.trim().length < 5) return (error.value = 'Escriba el motivo de la corrección.');
+  const resumen = cambios.value.filter((c) => !c.fijo && (c.medio !== c.original || (c.medio !== 'efectivo' && c.referencia.trim() !== c.referenciaOriginal)))
+    .map((c) => `${MEDIO[c.original] ?? c.original} → ${MEDIO[c.medio] ?? c.medio}`).join(', ');
+  if (!await confirmar(`¿Cambiar la forma de pago del tiquete ${detalle.value.numeroTexto}? (${resumen}). Se rehace el asiento del ingreso y el efectivo esperado de la caja se ajusta.`, { aceptar: 'Sí, cambiar' })) return;
+  guardandoPago.value = true;
+  error.value = '';
+  try {
+    await api.post(`/pos/ventas/${detalle.value.id}/forma-pago`, {
+      motivo: motivoPago.value.trim(),
+      pagos: cambios.value.filter((c) => !c.fijo && (c.medio !== c.original || (c.medio !== 'efectivo' && c.referencia.trim() !== c.referenciaOriginal))).map((c) => ({ pagoId: c.pagoId, medio: c.medio, referencia: c.medio === 'efectivo' ? undefined : c.referencia.trim() || undefined })),
+    });
+    corrigiendo.value = false;
+    detalle.value = await api.get(`/pos/ventas/${detalle.value.id}`);
+    await cargar();
+  } catch (err) {
+    error.value = err instanceof ApiError ? err.message : 'No se pudo corregir la forma de pago.';
+  } finally {
+    guardandoPago.value = false;
+  }
+}
+
 const crc = (v) => new Intl.NumberFormat('es-CR', { style: 'currency', currency: 'CRC', maximumFractionDigits: 0 }).format(v ?? 0);
 const MEDIO = { efectivo: 'Efectivo', tarjeta: 'Tarjeta', sinpe: 'SINPE Móvil', transferencia: 'Transferencia' };
 const periodos = computed(() => (resumen.value?.porDia ?? []).map((d) => ({ etiqueta: d.etiqueta.slice(5), a: d.monto })));
@@ -52,6 +89,7 @@ watch([desde, hasta, tienda, pruebas], cargar);
 async function ver(v) {
   motivo.value = '';
   try {
+    corrigiendo.value = false;
     detalle.value = await api.get(`/pos/ventas/${v.id}`);
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : 'No se pudo abrir la venta.';
@@ -187,6 +225,26 @@ async function anular() {
           <tr class="font-bold"><td class="py-1">Total</td><td class="py-1 text-right tabular-nums">{{ crc(detalle.total) }}</td></tr>
         </tbody></table>
         <p v-for="(p, i) in detalle.pagos" :key="i" class="text-sm text-slate-600">{{ MEDIO[p.medio] ?? p.medio }}: {{ crc(p.monto) }}<span v-if="p.referencia"> · ref. {{ p.referencia }}</span></p>
+        <p v-if="detalle.estado === 'vigente' && detalle.cajaCerrada && auth.tienePermiso('pos.gestionar')" class="mt-2 text-xs text-slate-500">La caja de este tiquete ya se cerró: su forma de pago ya no se puede cambiar.</p>
+        <button v-if="puedeCorregirPago && !corrigiendo" type="button" class="btn-secondary mt-2 w-full" @click="empezarCorreccion">Corregir forma de pago</button>
+        <div v-if="corrigiendo" class="mt-3 rounded-xl border border-slate-300 p-3">
+          <p class="text-sm font-semibold text-slate-800">Corregir forma de pago</p>
+          <p class="mb-2 text-xs text-slate-500">Sirve cuando se cobró con un medio y era otro (por ejemplo, efectivo en vez de tarjeta). No cambia los productos ni el monto. El efectivo de la caja y el libro se ajustan solos.</p>
+          <div v-for="c in cambios" :key="c.pagoId" class="mb-2 flex flex-wrap items-center gap-2">
+            <span class="w-24 text-sm text-slate-700">{{ crc(detalle.pagos.find((p) => p.id === c.pagoId)?.monto) }}</span>
+            <span v-if="c.fijo" class="text-sm text-slate-500">Nota de crédito (no se cambia aquí)</span>
+            <template v-else>
+              <select v-model="c.medio" class="input !w-auto"><option v-for="m in MEDIOS_CORREGIBLES" :key="m[0]" :value="m[0]">{{ m[1] }}</option></select>
+              <input v-if="c.medio !== 'efectivo'" v-model="c.referencia" type="text" maxlength="60" placeholder="Voucher o comprobante (opcional)" class="input !w-auto flex-1" />
+            </template>
+          </div>
+          <input v-model="motivoPago" type="text" maxlength="200" placeholder="Motivo de la corrección" class="input" />
+          <p v-if="error" class="mt-2 text-sm font-semibold text-red-600">{{ error }}</p>
+          <div class="mt-2 flex gap-2">
+            <button type="button" class="btn-secondary flex-1" :disabled="guardandoPago" @click="corrigiendo = false">Cancelar</button>
+            <button type="button" class="btn-primary flex-[2]" :disabled="guardandoPago || !hayCambioPago" @click="guardarFormaPago">{{ guardandoPago ? 'Guardando…' : 'Guardar corrección' }}</button>
+          </div>
+        </div>
         <template v-if="detalle.estado === 'vigente' && auth.tienePermiso('pos.gestionar')">
           <input v-model="motivo" type="text" maxlength="200" placeholder="Motivo de la anulación" class="input mt-3" />
           <button type="button" class="btn-danger mt-2 w-full" :disabled="anulando" @click="anular">{{ anulando ? 'Anulando…' : 'Anular tiquete' }}</button>

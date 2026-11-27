@@ -292,6 +292,10 @@ export async function descargarCatalogo(manual = false) {
   }
 }
 
+// ¿El servidor tiene otro medio de pago (o referencia) que la copia local? Se compara pago por pago, en orden.
+const cambioFormaPago = (locales, servidor) =>
+  Array.isArray(locales) && Array.isArray(servidor) && locales.length === servidor.length && locales.some((p, i) => p.medio !== servidor[i].medio || (p.referencia ?? '') !== (servidor[i].referencia ?? ''));
+
 // Trae las ventas de hoy de la tienda que se hicieron en otra caja o en otra computadora, para que la lista del día las incluya.
 // Solo agrega las que no están aquí; si el servidor ya la anuló y aquí no, la marca como anulada. Nunca borra nada local.
 export async function bajarVentasDelDia() {
@@ -308,6 +312,10 @@ export async function bajarVentasDelDia() {
         await dbPut('ventas', JSON.parse(JSON.stringify(nueva)));
       } else if (sv.anulada && !local.anulada) {
         local.anulada = true;
+        await dbPut('ventas', JSON.parse(JSON.stringify(local)));
+      } else if (local.enviada && cambioFormaPago(local.pagos, sv.pagos)) {
+        // La administración corrigió la forma de pago (p. ej. efectivo → tarjeta): el efectivo esperado de esta caja tiene que enterarse.
+        local.pagos = sv.pagos.map((p) => ({ ...p }));
         await dbPut('ventas', JSON.parse(JSON.stringify(local)));
       }
     }

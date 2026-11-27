@@ -482,6 +482,35 @@ export class EstadoOrdenDto {
   respuesta?: string;
 }
 
+export class CambioPagoDto {
+  @IsUUID()
+  pagoId: string;
+
+  @IsString()
+  @MaxLength(20)
+  medio: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  referencia?: string;
+}
+
+// Corregir la forma de pago de un tiquete que se cobró con otro medio por error (solo mientras su caja siga abierta).
+export class CorregirFormaPagoDto {
+  @IsString()
+  @MinLength(5)
+  @MaxLength(200)
+  motivo: string;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => CambioPagoDto)
+  pagos: CambioPagoDto[];
+}
+
 export class AnularPosVentaDto {
   @IsString()
   @MaxLength(200)

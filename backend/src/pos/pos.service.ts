@@ -6,7 +6,7 @@ import { PosVentaLinea } from './pos-venta-linea.entity.js';
 import { PosPago } from './pos-pago.entity.js';
 import { PosCaja } from './pos-caja.entity.js';
 import { PosConfiguracion } from './pos-configuracion.entity.js';
-import type { ActualizarPosConfigDto, PosCajaDto, PosVentaDto, SincronizarPosDto } from './dto/pos.dto.js';
+import type { ActualizarPosConfigDto, CorregirFormaPagoDto, PosCajaDto, PosVentaDto, SincronizarPosDto } from './dto/pos.dto.js';
 import { Ubicacion } from '../ubicaciones/ubicacion.entity.js';
 import { TipoUbicacion } from '../common/enums/tipo-ubicacion.enum.js';
 import { Usuario } from '../usuarios/usuario.entity.js';
@@ -35,6 +35,9 @@ import { redondear } from '../common/utils/dinero.util.js';
 import { Cliente } from '../clientes/cliente.entity.js';
 import { PROMO_MINIMO_PARES, type ListaPrecio, type PreciosVariante, pisoRebajo, precioDeLista } from './precios-pos.js';
 import { hoyISO } from '../common/utils/fecha.util.js';
+import { aplicarCambiosFormaPago } from './forma-pago.util.js';
+import { TiendaAsiento } from './libro-tienda/libro-tienda.entities.js';
+import { AsientoContable } from '../contabilidad/asiento-contable.entity.js';
 
 const REFERENCIA = 'pos_venta';
 const ZONA = 'America/Costa_Rica';
@@ -634,7 +637,26 @@ export class PosService {
     }
     const etiqueta = numeroTexto(tienda.codigo, venta.numero);
 
-    // Libro de la tienda y su consolidación en la empresa: efectivo a la gaveta; tarjeta, SINPE y transferencia a su cuenta bancaria.
+    await this.asentarIngresoVenta(manager, tienda, venta, cfg, fecha, nota);
+    const costo = redondear(lineas.reduce((a, x) => a + (x.costo ? Number(x.costo) * x.l.cantidad : 0), 0));
+    if (costo > 0) {
+      await this.contabilidad.registrarAsientoEnTransaccion(manager, {
+        fecha,
+        descripcion: `Costo de ventas POS ${etiqueta}${nota}`.slice(0, 255),
+        origenTipo: REFERENCIA,
+        origenId: venta.id,
+        lineas: [
+          { codigoCuenta: CUENTA.COSTO_VENTAS, debe: costo },
+          { codigoCuenta: CUENTA.INVENTARIO_TIENDAS, haber: costo },
+        ],
+      });
+    }
+  }
+
+  // Libro de la tienda y su consolidación en la empresa: efectivo a la gaveta; tarjeta, SINPE y transferencia a su cuenta bancaria.
+  // Es el asiento del ingreso (lo cobrado); se vuelve a hacer si se corrige la forma de pago de un tiquete.
+  private async asentarIngresoVenta(manager: EntityManager, tienda: Ubicacion, venta: PosVenta, cfg: PosConfiguracion, fecha: string, nota: string): Promise<void> {
+    const etiqueta = numeroTexto(tienda.codigo, venta.numero);
     const lineasTienda: LineaTienda[] = [];
     for (const p of venta.pagos) {
       const cuentaId = this.cuentaMedio(p.medio, cfg);
@@ -658,19 +680,6 @@ export class PosService {
         origenId: venta.id,
         usuarioId: null,
         lineas: [...lineasTienda, { cuenta: CUENTA_TIENDA.VENTAS, haber: total }],
-      });
-    }
-    const costo = redondear(lineas.reduce((a, x) => a + (x.costo ? Number(x.costo) * x.l.cantidad : 0), 0));
-    if (costo > 0) {
-      await this.contabilidad.registrarAsientoEnTransaccion(manager, {
-        fecha,
-        descripcion: `Costo de ventas POS ${etiqueta}${nota}`.slice(0, 255),
-        origenTipo: REFERENCIA,
-        origenId: venta.id,
-        lineas: [
-          { codigoCuenta: CUENTA.COSTO_VENTAS, debe: costo },
-          { codigoCuenta: CUENTA.INVENTARIO_TIENDAS, haber: costo },
-        ],
       });
     }
   }
@@ -703,6 +712,55 @@ export class PosService {
       await manager.update(PosVenta, venta.id, { estado: ESTADO_POS_VENTA.ANULADA, motivoAnulacion: motivo.trim().slice(0, 200), anuladaEn: new Date(), anuladaPorId: usuarioId });
     });
     if (previa) await this.actividad.registrarPanel({ ubicacionId: previa.ubicacionId, usuarioId, tipo: 'venta_anulada', detalle: `Tiquete ${numeroTexto(previa.ubicacion.codigo, previa.numero)} por ${Number(previa.total).toFixed(2)} anulado: ${motivo.trim()}` });
+    return { ok: true };
+  }
+
+  // Corrige la forma de pago de un tiquete cobrado con otro medio por error (por ejemplo efectivo en vez de tarjeta). No cambia los pares,
+  // el monto ni el costo: cambia el medio y la referencia de los pagos y rehace el asiento del ingreso (la reversa del anterior y el nuevo),
+  // para que el efectivo del cierre y el libro queden bien. Solo mientras la caja del tiquete siga abierta: un cierre ya hecho no se toca.
+  async corregirFormaPago(id: string, dto: CorregirFormaPagoDto, usuarioId: string) {
+    const motivo = dto.motivo.trim();
+    if (motivo.length < 5) throw new BadRequestException('Escriba el motivo de la corrección.');
+    let aviso: { ubicacionId: string; detalle: string } | null = null;
+    await this.dataSource.transaction(async (manager) => {
+      await manager.query('SELECT id FROM pos_ventas WHERE id = $1 FOR UPDATE', [id]);
+      const venta = await manager.findOne(PosVenta, { where: { id }, relations: { pagos: true, ubicacion: true } });
+      if (!venta) throw new NotFoundException('La venta no existe.');
+      if (venta.estado !== ESTADO_POS_VENTA.VIGENTE) throw new BadRequestException('Ese tiquete está anulado: no se le puede cambiar la forma de pago.');
+      if (venta.cajaId) {
+        const caja = await manager.findOne(PosCaja, { where: { id: venta.cajaId } });
+        if (caja?.cerradaEn) throw new BadRequestException('La caja de ese tiquete ya se cerró y su cierre no se cambia. Si hace falta corregirlo, hágalo con una anulación y un tiquete nuevo.');
+      }
+      const dia = fechaCR(venta.fecha);
+      if (!venta.esPrueba && (await this.contabilidad.estaCerrado(manager, dia))) throw new BadRequestException(`El mes de ese tiquete (${dia.slice(0, 7)}) ya está cerrado: no se puede cambiar.`);
+      const etiqueta = numeroTexto(venta.ubicacion.codigo, venta.numero);
+      const nuevos = aplicarCambiosFormaPago(
+        venta.pagos.map((p) => ({ id: p.id, medio: p.medio, monto: Number(p.monto), referencia: p.referencia, recibido: p.recibido === null ? null : Number(p.recibido), vuelto: p.vuelto === null ? null : Number(p.vuelto) })),
+        dto.pagos.map((c) => ({ pagoId: c.pagoId, medio: c.medio, referencia: c.referencia })),
+      );
+      for (const n of nuevos.filter((x) => x.cambio)) {
+        await manager.update(PosPago, n.id, {
+          medio: n.medio,
+          referencia: n.referencia,
+          recibido: n.recibido === null ? null : n.recibido.toFixed(2),
+          vuelto: n.vuelto === null ? null : n.vuelto.toFixed(2),
+        });
+      }
+      if (!venta.esPrueba) {
+        // Reversa del asiento del ingreso (el del costo de ventas no cambia): el de la empresa que cuelga del de la tienda y el de la tienda.
+        const delaTienda = await manager.find(TiendaAsiento, { where: { origenTipo: REFERENCIA, origenId: venta.id } });
+        for (const t of delaTienda) {
+          if (await manager.exists(TiendaAsiento, { where: { origenTipo: 'reversa', origenId: t.id } }) || !t.asientoEmpresaId) continue;
+          const empresa = await manager.findOne(AsientoContable, { where: { id: t.asientoEmpresaId }, relations: { lineas: { cuenta: true } } });
+          if (empresa) await this.contabilidad.reversarAsientosEnTransaccion(manager, [empresa], motivo, `Corrección de forma de pago del tiquete ${etiqueta} — ${motivo}`);
+        }
+        await this.libro.reversarEnTransaccion(manager, REFERENCIA, venta.id, motivo);
+        const actualizada = await manager.findOneOrFail(PosVenta, { where: { id }, relations: { pagos: true } });
+        await this.asentarIngresoVenta(manager, venta.ubicacion, actualizada, await this.obtenerConfig(), dia, ' (forma de pago corregida)');
+      }
+      aviso = { ubicacionId: venta.ubicacionId, detalle: `Tiquete ${etiqueta}: ${nuevos.filter((n) => n.cambio).map((n) => n.descripcion).join('; ')}. Motivo: ${motivo}`.slice(0, 500) };
+    });
+    if (aviso) await this.actividad.registrarPanel({ ubicacionId: (aviso as { ubicacionId: string }).ubicacionId, usuarioId, tipo: 'forma_pago_corregida', detalle: (aviso as { detalle: string }).detalle });
     return { ok: true };
   }
 
@@ -797,10 +855,13 @@ export class PosService {
   async detalle(id: string) {
     const venta = await this.ventaRepo.findOne({ where: { id }, relations: { lineas: true, pagos: true, ubicacion: true, cajero: true } });
     if (!venta) throw new NotFoundException('La venta no existe.');
+    // Si su caja ya se cerró, la forma de pago ya no se puede corregir (el cierre guardó lo que había).
+    const [caja] = venta.cajaId ? await this.dataSource.query('SELECT cerrada_en IS NOT NULL AS cerrada FROM pos_cajas WHERE id = $1', [venta.cajaId]) : [];
     return {
       id: venta.id,
       numero: venta.numero,
       numeroTexto: numeroTexto(venta.ubicacion.codigo, venta.numero),
+      cajaCerrada: Boolean(caja?.cerrada),
       tienda: venta.ubicacion.nombre,
       cajero: venta.cajero.nombre,
       cliente: venta.clienteNombre ? { nombre: venta.clienteNombre, cedula: venta.clienteCedula } : null,
@@ -815,7 +876,7 @@ export class PosService {
       total: venta.total,
       sinConexion: venta.creadaSinConexion,
       lineas: venta.lineas.map((l) => ({ codigo: l.codigo, descripcion: l.descripcion, color: l.color, cantidad: l.cantidad, precioUnitario: l.precioUnitario, descuento: l.descuento, subtotal: l.subtotal, lista: l.lista })),
-      pagos: venta.pagos.map((p) => ({ medio: p.medio, monto: p.monto, referencia: p.referencia, recibido: p.recibido, vuelto: p.vuelto })),
+      pagos: venta.pagos.map((p) => ({ id: p.id, medio: p.medio, monto: p.monto, referencia: p.referencia, recibido: p.recibido, vuelto: p.vuelto })),
     };
   }
 

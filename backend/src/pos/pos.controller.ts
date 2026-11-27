@@ -19,7 +19,7 @@ import { AnalisisTiendaService } from './analisis-tienda.service.js';
 import { ImpresionTiendaService } from './impresion-tienda.service.js';
 import { Req } from '@nestjs/common';
 import type { Request } from 'express';
-import { CrearNotaCreditoPosDto, RegistrarClientePosDto, RegistrarProveedorPosDto, ActualizarPerfilTiendaDto, ActualizarPosConfigDto, AnularPosVentaDto, EstadoOrdenDto, NotaOrdenDto, RecibirTiendaDto, RevisarOrdenDto, SincronizarPosDto, SubirFotoEntradaDto } from './dto/pos.dto.js';
+import { CorregirFormaPagoDto, CrearNotaCreditoPosDto, RegistrarClientePosDto, RegistrarProveedorPosDto, ActualizarPerfilTiendaDto, ActualizarPosConfigDto, AnularPosVentaDto, EstadoOrdenDto, NotaOrdenDto, RecibirTiendaDto, RevisarOrdenDto, SincronizarPosDto, SubirFotoEntradaDto } from './dto/pos.dto.js';
 
 @Modulo('pos')
 @Controller('pos')
@@ -215,6 +215,14 @@ export class PosController {
   @RequirePermissions(Permiso.POS_GESTIONAR)
   anular(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AnularPosVentaDto, @CurrentUser() usuario: UsuarioAutenticado) {
     return this.pos.anular(id, dto.motivo, usuario.id);
+  }
+
+  // Corregir la forma de pago de un tiquete cobrado con otro medio por error (mientras su caja siga abierta).
+  @Post('ventas/:id/forma-pago')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions(Permiso.POS_GESTIONAR)
+  corregirFormaPago(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CorregirFormaPagoDto, @CurrentUser() usuario: UsuarioAutenticado) {
+    return this.pos.corregirFormaPago(id, dto, usuario.id);
   }
 
   @Get('resumen')
