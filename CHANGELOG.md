@@ -7,6 +7,12 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.45.0 — 27 nov 2026 — Tiquetes sin tildes para la impresora de la tienda
+- **Todo lo que se imprime en 80 mm sale sin tildes y solo con letras y símbolos simples.** La impresora de la tienda (Windows XP) usa su propia letra y su propia tabla de caracteres: «Cédula» salía como «C8dula», «después» como «despu8s», «días» como «døas», «ÍNTIMA» como «=NTIMA» y el punto medio de «12 · Mayorista» como una coma. Ahora el tiquete, la nota de crédito, el cierre de caja, la lista del día, el libro diario y el comprobante de entrada salen como «Cedula», «despues», «dias», «INTIMA» y «12 - Mayorista».
+- **Qué se cambia y qué no.** Cada letra con tilde (o la ñ) pasa a su letra sin tilde, así que el largo del texto no cambia y las columnas alineadas con espacios no se corren. Símbolos como «·», «—», «×», «¿», «¡» y las comillas tipográficas pasan a su equivalente simple. En pantalla no cambia nada, ni en la caja ni en el Panel: solo lo que va al papel. Incluye lo que viene de la configuración (nombre de la empresa, dirección, mensajes del pie) y los nombres de productos y clientes.
+- **Incluye lo de la 1.44.0** (corregir la forma de pago de un tiquete), que se publicó junto con esto en vez de por separado, para que a la tienda le saliera un solo aviso de actualización.
+- **Nota técnica:** sin cambios en el servidor ni en la base de datos por esta parte.
+
 ## 1.44.0 — 27 nov 2026 — Corregir la forma de pago de un tiquete
 - **Panel de tiendas → Ventas → abrir un tiquete → «Corregir forma de pago».** Para cuando se cobró con un medio y era otro (por ejemplo, se anotó efectivo y el cliente pagó con tarjeta). Se cambia el medio de cada pago (efectivo, tarjeta, SINPE o transferencia), con su voucher o comprobante, y un motivo. No cambia los productos, el monto ni el inventario: sale un solo tiquete, sin nota de crédito ni tiquete repetido.
 - **El libro y el cierre se ajustan solos.** Se reversa el asiento del ingreso y se hace otro con el medio correcto (el costo de ventas no se toca), y el efectivo que la caja espera al cerrar ya no cuenta ese pago. La computadora de la tienda se entera en un par de minutos, igual que con las anulaciones.

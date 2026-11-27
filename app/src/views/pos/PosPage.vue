@@ -5,6 +5,7 @@ import CambiarVista from '../../layout/CambiarVista.vue';
 import CambiarTema from '../../layout/CambiarTema.vue';
 import { descargarCsv, fechaArchivo } from '../../lib/csv.js';
 import { registrarActividad } from '../../lib/actividad.js';
+import { normalizarParaImpresora } from '../../lib/textoImpresion.js';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { Banknote, Barcode, Boxes, Cloud, Download, CloudOff, CircleCheck, FlaskConical, CreditCard, Info, KeyRound, Landmark, LogOut, Minus, PackagePlus, Plus, Printer, Receipt, RefreshCw, ScanBarcode, Smartphone, Trash2, Truck, TriangleAlert, Wallet, X } from '@lucide/vue';
@@ -648,6 +649,8 @@ let deshacerImpresion = null;
 let impresionesAnotadas = 0;
 async function lanzarImpresion() {
   await nextTick();
+  // La impresora de la tienda no imprime bien las tildes: lo que va al papel sale sin ellas (en pantalla no cambia nada).
+  normalizarParaImpresora(document.getElementById('ticket-print'));
   deshacerImpresion?.();
   document.body.classList.add('imprimiendo-tiquete');
   let terminoAviso = false;
