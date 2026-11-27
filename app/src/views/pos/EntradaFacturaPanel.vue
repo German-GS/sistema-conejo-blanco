@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref, toRef } from 'vue';
-import { borradorDeEntrada, buscar, hayBorradorEntrada, entradasPorEnviar, entradasRechazadas, fotoDeEntrada, fotosPorSubir, guardarEntradaFactura, listarEntradas, pos, reducirFoto, reintentarEntradas, stockDe } from '../../lib/pos.js';
+import { borradorDeEntrada, buscar, hayBorradorEntrada, totalFacturaCuadra, entradasPorEnviar, entradasRechazadas, fotoDeEntrada, fotosPorSubir, guardarEntradaFactura, listarEntradas, pos, reducirFoto, reintentarEntradas, stockDe } from '../../lib/pos.js';
 import { formatearColones } from '../../lib/format.js';
 import { confirmar } from '../../lib/confirmar.js';
 import { useAuthStore } from '../../stores/auth.js';
@@ -50,6 +50,12 @@ function preciosBajoCosto(l) {
 // Solo se mandan los precios que la persona cambió.
 const preciosDe = (l) => (puedePrecios.value ? Object.fromEntries(['precio1', 'precio2', 'precio3'].map((k, i) => [k, String(l[k]) !== String(l.orig[i]) ? l[k] : '']).filter(([, v]) => v !== '')) : {});
 const sinCosto = computed(() => lineas.value.filter((l) => !(Number(l.costo) > 0)).length);
+// Total de la factura sin IVA contra lo que suman los productos (pares × costo por par): tienen que coincidir para poder registrar.
+const sumaProductos = computed(() => Math.round(lineas.value.reduce((t, l) => t + (Math.round(Number(l.cantidad)) || 0) * (Number(l.costo) || 0), 0) * 100) / 100);
+const totalFactura = computed(() => Math.round((Number(form.monto) || 0) * 100) / 100);
+const diferencia = computed(() => Math.round((sumaProductos.value - totalFactura.value) * 100) / 100);
+const cuadra = computed(() => totalFactura.value > 0 && lineas.value.length > 0 && sinCosto.value === 0 && totalFacturaCuadra(sumaProductos.value, totalFactura.value, pares.value));
+const subtotalDe = (l) => Math.round((Math.round(Number(l.cantidad)) || 0) * (Number(l.costo) || 0) * 100) / 100;
 const etiqueta = (v) => `${v.codigo}${v.color && v.color !== 'Único' ? ` ${v.color}` : ''}`;
 
 function agregar(v) {
@@ -204,7 +210,7 @@ onMounted(() => {
 <template>
   <section class="mb-4 rounded-2xl border-2 border-slate-200 bg-white p-4">
     <p class="text-lg font-extrabold text-slate-900">Entrada de mercadería por factura</p>
-    <p class="mb-3 text-sm text-slate-600">Registre la factura de compra y lo que llegó: sube el inventario de esta tienda. Si anota el costo por par de la factura, se actualiza el costo de la tienda.{{ puedePrecios ? ' También puede ajustar los precios 1, 2 y 3: valen para todas las tiendas.' : '' }} No toca el dinero ni el cierre de caja.</p>
+    <p class="mb-3 text-sm text-slate-600">Registre la factura de compra y lo que llegó: sube el inventario de esta tienda. Anote el costo por par de cada producto <b>sin IVA</b>, como dice la factura: la suma tiene que dar el total de la factura. Con eso se actualiza el costo de la tienda.{{ puedePrecios ? ' También puede ajustar los precios 1, 2 y 3: valen para todas las tiendas.' : '' }} No toca el dinero ni el cierre de caja.</p>
     <p v-if="entradasPorEnviar.length" class="mb-2 rounded-xl bg-blue-100 px-3 py-2 text-sm font-semibold text-blue-900">{{ entradasPorEnviar.length }} factura(s) por enviar. Ya cuentan en el inventario y se enviarán solas cuando haya internet.</p>
     <p v-if="fotosPorSubir.length" class="mb-2 rounded-xl bg-blue-100 px-3 py-2 text-sm font-semibold text-blue-900">{{ fotosPorSubir.length }} foto(s) de factura por subir.</p>
     <p v-if="entradasRechazadas.length" class="mb-2 rounded-xl bg-red-100 px-3 py-2 text-sm font-bold text-red-700">
@@ -222,7 +228,7 @@ onMounted(() => {
       <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <input v-model="form.proveedor" type="text" maxlength="120" placeholder="Nombre del proveedor (obligatorio)" class="input" />
         <input v-model="form.numeroFactura" type="text" maxlength="60" placeholder="Número de factura (obligatorio)" class="input" />
-        <input v-model="form.monto" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Monto de la factura (obligatorio)" class="input" />
+        <input v-model="form.monto" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Total de la factura SIN IVA (obligatorio)" class="input" />
         <input v-model="form.fecha" type="date" :max="hoyCR()" class="input" aria-label="Fecha de la factura" />
       </div>
 
@@ -243,13 +249,13 @@ onMounted(() => {
             <label class="flex flex-col text-xs font-semibold text-slate-500">Pares
               <input v-model="l.cantidad" type="number" min="1" step="1" inputmode="numeric" class="input !min-h-10 w-20 text-right text-lg font-extrabold" :aria-label="`Pares de ${etiqueta(l)}`" />
             </label>
-            <label class="flex flex-col text-xs font-semibold text-slate-500">Costo por par ₡
-              <input v-model="l.costo" type="number" min="0" step="0.01" inputmode="decimal" placeholder="opcional" class="input !min-h-10 w-28 text-right text-lg font-extrabold" :aria-label="`Costo por par de ${etiqueta(l)}`" />
+            <label class="flex flex-col text-xs font-semibold text-slate-500">Costo por par ₡ (sin IVA)
+              <input v-model="l.costo" type="number" min="0" step="0.01" inputmode="decimal" placeholder="sin IVA" class="input !min-h-10 w-28 text-right text-lg font-extrabold" :aria-label="`Costo por par de ${etiqueta(l)}`" />
             </label>
             <button type="button" class="px-2 text-xl text-red-600" :aria-label="`Quitar ${etiqueta(l)}`" @click="lineas.splice(i, 1)">×</button>
           </div>
           <p class="mt-1 text-xs text-slate-500">
-            Costo actual {{ l.costoActual ? formatearColones(l.costoActual) : 'sin dato' }}
+            Costo actual {{ l.costoActual ? formatearColones(l.costoActual) : 'sin dato' }} · Subtotal <b class="text-slate-700">{{ formatearColones(subtotalDe(l)) }}</b>
             <template v-if="costoNuevo(l)"> · <b class="text-slate-700">Costo quedaría ≈ {{ formatearColones(costoNuevo(l)) }}</b></template>
           </p>
           <div v-if="puedePrecios" class="mt-1 grid grid-cols-3 gap-2">
@@ -266,7 +272,12 @@ onMounted(() => {
           <p v-else class="mt-1 text-xs text-slate-500">Precios: 1 detalle {{ l.precio1 ? formatearColones(l.precio1) : '—' }} · 2 promoción {{ l.precio2 ? formatearColones(l.precio2) : '—' }} · 3 mayor {{ l.precio3 ? formatearColones(l.precio3) : '—' }}</p>
           <p v-if="preciosBajoCosto(l).length" class="mt-1 rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900">Con este costo, {{ preciosBajoCosto(l).join(', ') }} {{ preciosBajoCosto(l).length > 1 ? 'quedan' : 'queda' }} por debajo del costo y la caja no los podrá cobrar. {{ puedePrecios ? 'Corrija el precio.' : 'Avise a la administración para revisar los precios.' }}</p>
         </div>
-        <p class="px-3 py-2 text-right text-sm font-extrabold text-slate-700">{{ pares }} pares<span v-if="sinCosto" class="ml-2 font-semibold text-slate-500">· {{ sinCosto }} sin costo (el costo de esos no cambia)</span></p>
+        <p class="px-3 py-2 text-right text-sm font-extrabold text-slate-700">{{ pares }} pares<span v-if="sinCosto" class="ml-2 font-semibold text-red-700">· falta el costo de {{ sinCosto }}</span></p>
+      </div>
+      <div v-if="lineas.length" class="rounded-xl border-2 px-3 py-2 text-sm" :class="cuadra ? 'border-green-300 bg-green-50 text-green-800' : 'border-amber-300 bg-amber-50 text-amber-900'">
+        <p class="flex justify-between"><span>Suma de los productos (sin IVA)</span><b class="tabular-nums">{{ formatearColones(sumaProductos) }}</b></p>
+        <p class="flex justify-between"><span>Total de la factura (sin IVA)</span><b class="tabular-nums">{{ totalFactura > 0 ? formatearColones(totalFactura) : 'falta anotarlo' }}</b></p>
+        <p class="mt-1 text-xs font-bold">{{ cuadra ? 'Cuadra: ya puede registrar la entrada.' : sinCosto ? 'Falta el costo de algún producto.' : totalFactura <= 0 ? 'Anote arriba el total de la factura sin IVA.' : `No cuadra: ${diferencia > 0 ? 'los productos suman ' : 'faltan '}${formatearColones(Math.abs(diferencia))}${diferencia > 0 ? ' de más' : ''}. Revise los costos o el total.` }}</p>
       </div>
 
       <input v-model="form.nota" type="text" maxlength="300" placeholder="Nota (opcional)" class="input" />
@@ -283,7 +294,7 @@ onMounted(() => {
       <p v-if="error" class="rounded-xl bg-red-100 px-3 py-2 text-base font-bold text-red-700">{{ error }}</p>
       <div class="flex gap-2">
         <button type="button" class="flex-1 rounded-xl border-2 border-slate-300 px-4 py-3 text-base font-bold hover:bg-slate-100" @click="abierto = false">Cerrar</button>
-        <button type="button" class="flex-[2] rounded-xl bg-green-600 px-4 py-3 text-lg font-extrabold text-white hover:bg-green-700 disabled:bg-slate-300" :disabled="enviando || procesandoFoto" @click="guardar">{{ enviando ? 'Guardando…' : 'REGISTRAR ENTRADA' }}</button>
+        <button type="button" class="flex-[2] rounded-xl bg-green-600 px-4 py-3 text-lg font-extrabold text-white hover:bg-green-700 disabled:bg-slate-300" :disabled="enviando || procesandoFoto || !cuadra" @click="guardar">{{ enviando ? 'Guardando…' : 'REGISTRAR ENTRADA' }}</button>
       </div>
     </div>
     <div v-if="ok" class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-green-100 px-3 py-2">

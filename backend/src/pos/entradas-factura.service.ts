@@ -31,6 +31,11 @@ export type UsuarioConPermisos = { id: string; rol: string; permisos?: Set<Permi
 export const claveProveedor = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 export const claveFactura = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
+// Cuánto puede diferir la suma de (pares × costo por par) del total de la factura: ₡1, o medio céntimo por par si son muchos pares
+// (el costo por par lleva solo dos decimales y al multiplicar por muchos pares se corre un poco).
+export const toleranciaTotalFactura = (pares: number): number => Math.max(1, Math.round(Math.max(pares, 0) * 0.005 * 100) / 100);
+export const totalCuadra = (suma: number, total: number, pares: number): boolean => Math.abs(redondear(suma) - redondear(total)) <= toleranciaTotalFactura(pares) + 1e-9;
+
 // Costo promedio de la tienda tras recibir pares a un costo nuevo: lo que ya había (a su costo) más lo recibido, ponderado por pares.
 // Sin existencias antes, queda el costo de lo recibido; sin costo anterior conocido, se toma el de lo recibido.
 export function costoPromedioNuevo(antes: number, costoAntes: number | null, entran: number, costoEntra: number): number {
@@ -126,6 +131,8 @@ export class EntradasFacturaService {
         for (const [varianteId, a] of porVariante) {
           const v = await manager.findOne(VarianteProducto, { where: { id: varianteId }, relations: { producto: true } });
           if (!v) throw new Error('Un producto de la factura ya no existe en el catálogo.');
+          // El costo por par (sin IVA, como dice la factura) es obligatorio en cada producto.
+          if (a.conCosto !== a.cantidad) throw new Error(`Falta el costo por par de ${v.producto.codigo} ${v.color ?? ''}: anótelo sin IVA, como dice la factura.`.replace(/\s+/g, ' '));
           const costo = a.conCosto > 0 ? redondear(a.valor / a.conCosto) : null;
           if (costo !== null) costos.set(varianteId, costo);
           lineas.push(manager.create(EntradaFacturaTiendaLinea, {
@@ -139,6 +146,13 @@ export class EntradasFacturaService {
             precio3: a.precios.p3 === undefined ? null : a.precios.p3.toFixed(2),
           }));
           partes.push(`${v.producto.codigo} ${v.color ?? ''} +${a.cantidad}${costo === null ? '' : ` a ₡${costo}`}`.replace(/\s+/g, ' '));
+        }
+        // La suma de los productos tiene que dar el total de la factura (sin IVA). Nada más: no toca la caja ni genera asientos.
+        const suma = redondear([...porVariante.values()].reduce((t, a) => t + a.valor, 0));
+        const paresTotal = [...porVariante.values()].reduce((t, a) => t + a.cantidad, 0);
+        if (!totalCuadra(suma, monto, paresTotal)) {
+          const f = (n: number): string => n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          throw new Error(`La suma de los productos (₡${f(suma)}) no coincide con el total de la factura sin IVA (₡${f(monto)}). Revise los costos o el total.`);
         }
         await manager.save(EntradaFacturaTienda, manager.create(EntradaFacturaTienda, {
           id: e.id,

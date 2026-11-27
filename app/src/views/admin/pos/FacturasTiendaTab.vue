@@ -130,7 +130,7 @@ function exportar() {
               <span v-if="e.prueba" class="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-bold text-amber-800">Prueba</span>
               <span class="block text-xs text-slate-500">{{ e.tienda }} · registrada {{ formatearFechaHora(e.creadoEn) }} por {{ e.usuario ?? '—' }} · fecha de la factura {{ e.fecha }}</span>
             </span>
-            <span class="text-right text-sm font-semibold tabular-nums">{{ paresDe(e) }} pares · {{ formatearColones(e.monto) }}<span class="ml-2 text-xs text-blue-700">{{ abiertas.has(e.id) ? 'Ocultar' : 'Ver productos' }}</span></span>
+            <span class="text-right text-sm font-semibold tabular-nums">{{ paresDe(e) }} pares · {{ formatearColones(e.monto) }} sin IVA<span class="ml-2 text-xs text-blue-700">{{ abiertas.has(e.id) ? 'Ocultar' : 'Ver productos' }}</span></span>
           </button>
           <div v-if="abiertas.has(e.id)" class="border-t border-slate-100 px-3 py-2">
             <p v-if="e.nota" class="mb-2 text-sm text-slate-600">Nota: {{ e.nota }}</p>

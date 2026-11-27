@@ -402,6 +402,10 @@ watch(
   { deep: true },
 );
 
+// Cuánto puede diferir la suma de (pares × costo) del total de la factura: ₡1, o medio céntimo por par si son muchos (igual que en el servidor).
+export const toleranciaTotalFactura = (pares) => Math.max(1, Math.round(Math.max(pares, 0) * 0.005 * 100) / 100);
+export const totalFacturaCuadra = (suma, total, pares) => Math.abs(Math.round(suma * 100) / 100 - Math.round(total * 100) / 100) <= toleranciaTotalFactura(pares) + 1e-9;
+
 export async function guardarEntradaFactura({ proveedor, numeroFactura, monto, fecha, nota, lineas, foto }) {
   if (!pos.tienda) throw new Error('Esta terminal no tiene tienda asignada.');
   const prov = String(proveedor ?? '').trim().replace(/\s+/g, ' ');
@@ -410,16 +414,16 @@ export async function guardarEntradaFactura({ proveedor, numeroFactura, monto, f
   const utiles = (lineas ?? []).filter((l) => Number(l.cantidad) > 0);
   if (prov.length < 2) throw new Error('Escriba el nombre del proveedor.');
   if (!numero) throw new Error('Escriba el número de factura.');
-  if (!(total > 0)) throw new Error('Escriba el monto de la factura.');
+  if (!(total > 0)) throw new Error('Escriba el total de la factura sin IVA.');
   if (!utiles.length) throw new Error('Agregue al menos un producto con sus pares.');
   const clave = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const repetida = pos.entradas.find((e) => !e.rechazada && clave(e.proveedor) === clave(prov) && clave(e.numeroFactura) === clave(numero) && e.ubicacionId === pos.tienda.id);
   if (repetida) throw new Error(`La factura ${numero} de ${prov} ya está registrada.`);
   const porVariante = new Map();
-  // Costo por par de la factura (opcional): si el producto viene en varias líneas se pondera por pares.
+  // Costo por par de la factura, sin IVA: obligatorio en cada producto. Si el producto viene en varias líneas se pondera por pares.
   for (const l of utiles) {
     const costo = Math.round(Number(l.costo) * 100) / 100;
-    if (l.costo !== '' && l.costo != null && !(costo > 0)) throw new Error('El costo por par debe ser mayor que cero (o déjelo vacío).');
+    if (!(costo > 0)) throw new Error('Falta el costo por par de un producto: anótelo sin IVA, como dice la factura.');
     const a = porVariante.get(l.varianteId) ?? { cantidad: 0, valor: 0, conCosto: 0 };
     // Precios nuevos 1, 2 y 3 (solo con el permiso de precios): un vacío significa «no cambiar».
     for (const k of ['precio1', 'precio2', 'precio3']) {
@@ -436,6 +440,10 @@ export async function guardarEntradaFactura({ proveedor, numeroFactura, monto, f
     }
     porVariante.set(l.varianteId, a);
   }
+  // La suma de los productos tiene que dar el total de la factura sin IVA (nada más: no se toca la caja ni el dinero).
+  const suma = [...porVariante.values()].reduce((t, x) => t + x.valor, 0);
+  const paresTotal = [...porVariante.values()].reduce((t, x) => t + x.cantidad, 0);
+  if (!totalFacturaCuadra(suma, total, paresTotal)) throw new Error(`La suma de los productos (${formatearColones(suma)}) no coincide con el total de la factura sin IVA (${formatearColones(total)}). Revise los costos o el total.`);
   const e = {
     id: crypto.randomUUID(),
     ubicacionId: pos.tienda.id,

@@ -39,7 +39,7 @@ const NOMBRE = { 1: 'Precio 1 (detalle)', 2: 'Precio 2 (promo)', 3: 'Precio 3 (m
     <p>{{ datos.proveedor }}</p>
     <p class="ren">{{ renglon('Factura No.:', datos.numeroFactura) }}</p>
     <p class="ren">{{ renglon('Fecha factura:', fechaTexto(datos.fechaFactura)) }}</p>
-    <p class="ren">{{ renglon('Monto factura:', monto(datos.monto)) }}</p>
+    <p class="ren">{{ renglon('Total sin IVA:', monto(datos.monto)) }}</p>
     <p class="sep">{{ LINEA }}</p>
     <p class="negrita">Productos que entraron</p>
     <div v-for="(l, i) in datos.lineas" :key="i" class="linea">
@@ -47,6 +47,7 @@ const NOMBRE = { 1: 'Precio 1 (detalle)', 2: 'Precio 2 (promo)', 3: 'Precio 3 (m
       <p v-if="l.nombre" class="chico">{{ quitarTildes(l.nombre) }}</p>
       <p class="ren">{{ renglon('  Pares:', l.pares) }}</p>
       <p v-if="l.costo" class="ren">{{ renglon('  Costo por par:', monto(l.costo)) }}</p>
+      <p v-if="l.costo" class="ren">{{ renglon('  Subtotal:', monto(l.pares * l.costo)) }}</p>
       <template v-if="hayCambios(l)">
         <div v-for="p in l.precios" :key="p.n">
           <p class="ren">{{ `  ${NOMBRE[p.n]}` }}</p>

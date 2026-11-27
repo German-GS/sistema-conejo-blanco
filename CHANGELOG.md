@@ -7,6 +7,13 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.46.0 — 27 nov 2026 — Factura de compra: costo por producto obligatorio y total sin IVA que cuadre
+- **El costo por par es obligatorio en cada producto de la factura,** y se anota **sin IVA**, como dice la factura. Con él se actualiza el costo de la tienda (el valor de su inventario), igual que antes.
+- **La suma de los productos tiene que dar el total de la factura sin IVA.** La pantalla muestra, debajo de la lista, «Suma de los productos» contra «Total de la factura» y dice si cuadra o cuánto falta o sobra; el botón «REGISTRAR ENTRADA» solo se habilita cuando cuadra. Cada producto muestra su subtotal (pares × costo). La tolerancia es de ₡1 (o medio céntimo por par si son muchos pares) por el redondeo del costo a dos decimales. El servidor revisa lo mismo y rechaza la factura con un mensaje claro si falta un costo o el total no cuadra, sin mover el inventario.
+- **Nada más: no se toca la caja ni se genera ningún asiento.** El pago de la compra no se descuenta del efectivo del cierre (la administración lo ve con la factura que viene en el sobre) y el libro mayor no cambia. El total de la factura es solo una referencia y un control de que los costos están bien anotados.
+- **El comprobante y el historial** dicen «Total sin IVA» y el comprobante agrega el subtotal de cada producto.
+- **Nota técnica:** sin cambios en la base de datos. Las terminales sin actualizar que manden una factura sin costos recibirán el mensaje de que falta el costo.
+
 ## 1.45.1 — 27 nov 2026 — Nombres más claros en los botones de impresión de la venta
 - **Pantalla «VENTA REGISTRADA».** El botón azul pasa de «Copia del comercio (voucher)» a **«Imprimir copia para el voucher»** (solo aparece si la venta incluyó tarjeta) y el gris de «Reimprimir» a **«Reimprimir tiquete del cliente»**. Hacen lo mismo que antes: el azul saca el tiquete con el rótulo «COPIA DEL COMERCIO» para engrapar al voucher del datáfono, y el gris saca otro tiquete para el cliente, marcado como reimpresión. El nombre anterior hacía pensar que se reimprimía el voucher, que lo imprime el datáfono.
 

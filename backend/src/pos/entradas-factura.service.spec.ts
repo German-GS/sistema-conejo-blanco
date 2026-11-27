@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Permiso } from '../common/enums/permiso.enum.js';
-import { claveFactura, claveProveedor, costoPromedioNuevo, EntradasFacturaService, errorDePrecios } from './entradas-factura.service.js';
+import { claveFactura, claveProveedor, costoPromedioNuevo, EntradasFacturaService, errorDePrecios, toleranciaTotalFactura, totalCuadra } from './entradas-factura.service.js';
 
 describe('entradas por factura: claves para reconocer repetidas', () => {
   it('el proveedor no distingue mayúsculas, tildes ni espacios de más', () => {
@@ -47,5 +47,21 @@ describe('entradas por factura: precios nuevos', () => {
     expect(errorDePrecios({ p1: 12000, p2: 8000 }, 8500.4)).toMatch(/precio 2 \(promoción\)/);
     expect(errorDePrecios({ p3: 8500 }, 8500.4)).toMatch(/precio 3 \(mayorista\)/);
     expect(errorDePrecios({ p1: 1 }, null)).toBeNull();
+  });
+});
+
+describe('entradas por factura: el total de la factura cuadra con los productos', () => {
+  it('la tolerancia es de ₡1, o medio céntimo por par si son muchos', () => {
+    expect(toleranciaTotalFactura(12)).toBe(1);
+    expect(toleranciaTotalFactura(1000)).toBe(5);
+  });
+  it('cuadra cuando la suma y el total coinciden o difieren por redondeo', () => {
+    expect(totalCuadra(45000, 45000, 30)).toBe(true);
+    expect(totalCuadra(999.99, 1000, 3)).toBe(true);
+    expect(totalCuadra(400000.8, 400000, 240)).toBe(true);
+  });
+  it('no cuadra cuando la diferencia es de verdad', () => {
+    expect(totalCuadra(44000, 45000, 30)).toBe(false);
+    expect(totalCuadra(1002, 1000, 3)).toBe(false);
   });
 });
