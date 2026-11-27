@@ -7,6 +7,9 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.45.1 — 27 nov 2026 — Nombres más claros en los botones de impresión de la venta
+- **Pantalla «VENTA REGISTRADA».** El botón azul pasa de «Copia del comercio (voucher)» a **«Imprimir copia para el voucher»** (solo aparece si la venta incluyó tarjeta) y el gris de «Reimprimir» a **«Reimprimir tiquete del cliente»**. Hacen lo mismo que antes: el azul saca el tiquete con el rótulo «COPIA DEL COMERCIO» para engrapar al voucher del datáfono, y el gris saca otro tiquete para el cliente, marcado como reimpresión. El nombre anterior hacía pensar que se reimprimía el voucher, que lo imprime el datáfono.
+
 ## 1.45.0 — 27 nov 2026 — Tiquetes sin tildes para la impresora de la tienda
 - **Todo lo que se imprime en 80 mm sale sin tildes y solo con letras y símbolos simples.** La impresora de la tienda (Windows XP) usa su propia letra y su propia tabla de caracteres: «Cédula» salía como «C8dula», «después» como «despu8s», «días» como «døas», «ÍNTIMA» como «=NTIMA» y el punto medio de «12 · Mayorista» como una coma. Ahora el tiquete, la nota de crédito, el cierre de caja, la lista del día, el libro diario y el comprobante de entrada salen como «Cedula», «despues», «dias», «INTIMA» y «12 - Mayorista».
 - **Qué se cambia y qué no.** Cada letra con tilde (o la ñ) pasa a su letra sin tilde, así que el largo del texto no cambia y las columnas alineadas con espacios no se corren. Símbolos como «·», «—», «×», «¿», «¡» y las comillas tipográficas pasan a su equivalente simple. En pantalla no cambia nada, ni en la caja ni en el Panel: solo lo que va al papel. Incluye lo que viene de la configuración (nombre de la empresa, dirección, mensajes del pie) y los nombres de productos y clientes.

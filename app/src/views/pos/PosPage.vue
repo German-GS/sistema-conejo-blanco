@@ -1131,8 +1131,8 @@ watch(
             <p class="text-sm text-green-800">{{ ultimaVenta.enviada ? 'Ya está guardada en el sistema.' : pos.enLinea ? 'Enviándola al sistema…' : 'Quedó guardada en esta computadora; se enviará cuando haya internet.' }}</p>
             <div class="mt-4 flex flex-wrap justify-center gap-3">
               <button type="button" class="rounded-2xl bg-green-600 px-8 py-4 text-xl font-extrabold text-white shadow-sm hover:bg-green-700" @click="siguienteVenta">SIGUIENTE VENTA</button>
-              <button v-if="conTarjeta(ultimaVenta)" type="button" class="flex items-center gap-2 rounded-2xl border-2 border-blue-600 bg-blue-600 px-5 py-4 text-base font-extrabold text-white hover:bg-blue-700" @click="imprimirCopiaComercio(ultimaVenta)"><Printer class="size-5" /> Copia del comercio (voucher)</button>
-              <button type="button" class="flex items-center gap-2 rounded-2xl border-2 border-slate-300 bg-white px-5 py-4 text-base font-bold text-slate-800 hover:bg-slate-100" @click="imprimir(ultimaVenta, true)"><Printer class="size-5" /> Reimprimir</button>
+              <button v-if="conTarjeta(ultimaVenta)" type="button" class="flex items-center gap-2 rounded-2xl border-2 border-blue-600 bg-blue-600 px-5 py-4 text-base font-extrabold text-white hover:bg-blue-700" @click="imprimirCopiaComercio(ultimaVenta)"><Printer class="size-5" /> Imprimir copia para el voucher</button>
+              <button type="button" class="flex items-center gap-2 rounded-2xl border-2 border-slate-300 bg-white px-5 py-4 text-base font-bold text-slate-800 hover:bg-slate-100" @click="imprimir(ultimaVenta, true)"><Printer class="size-5" /> Reimprimir tiquete del cliente</button>
             </div>
           </div>
 
