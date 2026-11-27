@@ -557,6 +557,7 @@ const cierreImpresion = ref(null);
 const listaDiaImpresion = ref(null);
 const libroImpresion = ref(null);
 const comprobanteImpresion = ref(null);
+const etiquetaImpresion = ref(''); // texto en recuadro arriba del tiquete (p. ej. «COPIA DEL COMERCIO»)
 async function imprimir(venta, copia = false) {
   if (copia) void registrarActividad('tiquete_reimpreso', `Reimprimió el tiquete ${numeroTexto(venta)} por ${formatearColones(venta.total)}`);
   ventaImpresion.value = venta;
@@ -564,6 +565,21 @@ async function imprimir(venta, copia = false) {
   cierreImpresion.value = null;
   listaDiaImpresion.value = null;
   esReimpresion.value = copia;
+  etiquetaImpresion.value = '';
+  await lanzarImpresion();
+}
+const ETIQUETA_COMERCIO = 'COPIA DEL COMERCIO · adjuntar al voucher del datáfono';
+const conTarjeta = (v) => !!v?.pagos?.some((p) => p.medio === 'tarjeta');
+// Con tarjeta el comercio guarda su copia junto al voucher del datáfono: sale con su rótulo, en su propio trabajo de impresión.
+async function imprimirCopiaComercio(venta) {
+  void registrarActividad('tiquete_copia_comercio', `Imprimió la copia del comercio del tiquete ${numeroTexto(venta)} por ${formatearColones(venta.total)}`);
+  ventaImpresion.value = venta;
+  notaImpresion.value = null;
+  cierreImpresion.value = null;
+  listaDiaImpresion.value = null;
+  libroImpresion.value = null;
+  esReimpresion.value = false;
+  etiquetaImpresion.value = ETIQUETA_COMERCIO;
   await lanzarImpresion();
 }
 // Imprime una nota de crédito (una sola copia).
@@ -624,16 +640,46 @@ async function imprimirCierre(caja) {
   void registrarActividad('cierre_impreso', `Imprimió el cierre de la caja de ${caja.cajero ?? 'la caja'}`);
   await lanzarImpresion();
 }
+// El estilo de impresión (index.css) vive dentro de @media print: que la marca «imprimiendo-tiquete» siga puesta no cambia nada en pantalla.
+// Por eso se quita cuando el navegador avisa que terminó (afterprint) o, si nunca avisa, mucho después. Antes se quitaba a los 1,5 s: si el
+// navegador tarda en preparar la vista previa, o la vuelve a armar cuando se cambia la impresora o una opción del cuadro, el tiquete ya no
+// estaba y salía en blanco o salía otra cosa, y había que reimprimir.
+let deshacerImpresion = null;
+let impresionesAnotadas = 0;
 async function lanzarImpresion() {
   await nextTick();
+  deshacerImpresion?.();
   document.body.classList.add('imprimiendo-tiquete');
+  let terminoAviso = false;
+  let hecho = false;
   const limpiar = () => {
+    if (hecho) return;
+    hecho = true;
+    clearTimeout(tope);
+    window.removeEventListener('afterprint', alTerminar);
     document.body.classList.remove('imprimiendo-tiquete');
-    window.removeEventListener('afterprint', limpiar);
+    if (deshacerImpresion === limpiar) deshacerImpresion = null;
   };
-  window.addEventListener('afterprint', limpiar);
+  const alTerminar = () => {
+    terminoAviso = true;
+    limpiar();
+  };
+  const tope = setTimeout(limpiar, 10 * 60_000);
+  window.addEventListener('afterprint', alTerminar);
+  deshacerImpresion = limpiar;
+  const inicio = performance.now();
   window.print();
-  setTimeout(limpiar, 1500);
+  const tardo = Math.round(performance.now() - inicio);
+  // Si print() esperó a que se cerrara el cuadro, ya terminó: se limpia de una vez. Si volvió enseguida (el navegador no espera, o imprime en
+  // silencio), se espera el aviso de fin.
+  if (tardo >= 500) limpiar();
+  // Diagnóstico: las primeras impresiones de cada vez que se abre la caja dejan anotado cómo se comporta este navegador (se ve en Actividad).
+  if (impresionesAnotadas < 3) {
+    impresionesAnotadas += 1;
+    setTimeout(() => {
+      void registrarActividad('impresion_info', `print() ${tardo >= 500 ? 'esperó al cuadro' : 'volvió enseguida'} (${tardo} ms); aviso de fin: ${terminoAviso ? 'sí' : 'no'} · ${navigator.userAgent.slice(0, 140)}`);
+    }, 3000);
+  }
 }
 
 // ---- Caja
@@ -1082,6 +1128,7 @@ watch(
             <p class="text-sm text-green-800">{{ ultimaVenta.enviada ? 'Ya está guardada en el sistema.' : pos.enLinea ? 'Enviándola al sistema…' : 'Quedó guardada en esta computadora; se enviará cuando haya internet.' }}</p>
             <div class="mt-4 flex flex-wrap justify-center gap-3">
               <button type="button" class="rounded-2xl bg-green-600 px-8 py-4 text-xl font-extrabold text-white shadow-sm hover:bg-green-700" @click="siguienteVenta">SIGUIENTE VENTA</button>
+              <button v-if="conTarjeta(ultimaVenta)" type="button" class="flex items-center gap-2 rounded-2xl border-2 border-blue-600 bg-blue-600 px-5 py-4 text-base font-extrabold text-white hover:bg-blue-700" @click="imprimirCopiaComercio(ultimaVenta)"><Printer class="size-5" /> Copia del comercio (voucher)</button>
               <button type="button" class="flex items-center gap-2 rounded-2xl border-2 border-slate-300 bg-white px-5 py-4 text-base font-bold text-slate-800 hover:bg-slate-100" @click="imprimir(ultimaVenta, true)"><Printer class="size-5" /> Reimprimir</button>
             </div>
           </div>
@@ -1641,7 +1688,7 @@ watch(
     <Teleport to="body">
       <div id="ticket-print">
         <template v-if="ventaImpresion">
-          <TiquetePos :venta="ventaImpresion" :reimpresion="esReimpresion" :etiqueta="dosCopias ? 'COPIA DEL CLIENTE' : ''" />
+          <TiquetePos :venta="ventaImpresion" :reimpresion="esReimpresion" :etiqueta="etiquetaImpresion || (dosCopias ? 'COPIA DEL CLIENTE' : '')" />
           <div v-if="dosCopias" class="salto-tiquete"></div>
           <TiquetePos v-if="dosCopias" :venta="ventaImpresion" :reimpresion="esReimpresion" etiqueta="COPIA DEL COMERCIO · adjuntar al voucher del datáfono" />
         </template>

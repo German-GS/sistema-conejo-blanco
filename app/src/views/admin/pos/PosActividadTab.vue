@@ -29,6 +29,8 @@ const TIPOS = {
   caja_cerrada: ['Caja cerrada', 'normal'],
   entrada_sin_internet: ['Entrada sin internet', 'atencion'],
   entrada_factura: ['Entrada por factura de compra', 'normal'],
+  tiquete_copia_comercio: ['Copia del comercio (tarjeta)', 'normal'],
+  impresion_info: ['Impresión (diagnóstico)', 'normal'],
   sesion_vencida: ['Sesión vencida', 'normal'],
   sesion_confirmada: ['Contraseña confirmada', 'normal'],
   salida: ['Salida de la caja', 'normal'],
