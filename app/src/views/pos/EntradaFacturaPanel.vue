@@ -215,7 +215,7 @@ onMounted(() => {
     <button v-if="!abierto" type="button" class="w-full rounded-xl bg-slate-800 px-4 py-3 text-base font-bold text-white hover:bg-slate-900" @click="abierto = true">Registrar factura de compra</button>
 
     <div v-else class="space-y-3">
-      <p v-if="recuperada" class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-blue-100 px-3 py-2 text-sm font-semibold text-blue-900">
+      <p v-if="recuperada" class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-blue-100 px-3 py-2 text-sm font-semibold text-blue-800">
         <span>Esta es la factura que tenía a medias: siga donde quedó.</span>
         <button type="button" class="font-bold underline" @click="descartar">Empezar de nuevo</button>
       </p>

@@ -13,6 +13,7 @@ import PosActividadTab from './pos/PosActividadTab.vue';
 import ResumenTiendasTab from './pos/ResumenTiendasTab.vue';
 import RebajasTab from './pos/RebajasTab.vue';
 import AnalisisTiendaTab from './pos/AnalisisTiendaTab.vue';
+import ImpresionTiendaTab from './pos/ImpresionTiendaTab.vue';
 import LibroTiendaTab from './pos/LibroTiendaTab.vue';
 
 // Panel de la tienda: ventas del POS, turnos de caja, alertas de inventario bajo, precios/códigos/mínimos y configuración.
@@ -23,6 +24,7 @@ const PESTANAS = [
   ['cajas', 'Cajas'],
   ['libro', 'Libro de tienda'],
   ['actividad', 'Actividad'],
+  ['impresion', 'Impresión'],
   ['analisis', 'Análisis'],
   ['resumen', 'Resumen por tienda'],
   ['rebajas', 'Rebajas en caja'],
@@ -60,6 +62,7 @@ onMounted(async () => {
     <PosCajasTab v-else-if="pestana === 'cajas'" :ubicaciones="tiendas" />
     <LibroTiendaTab v-else-if="pestana === 'libro'" :ubicaciones="tiendas" />
     <PosActividadTab v-else-if="pestana === 'actividad'" :ubicaciones="tiendas" />
+    <ImpresionTiendaTab v-else-if="pestana === 'impresion'" :ubicaciones="tiendas" />
     <AnalisisTiendaTab v-else-if="pestana === 'analisis'" :ubicaciones="tiendas" />
     <ResumenTiendasTab v-else-if="pestana === 'resumen'" />
     <RebajasTab v-else-if="pestana === 'rebajas'" :ubicaciones="tiendas" />

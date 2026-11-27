@@ -16,6 +16,7 @@ import { PerfilesTiendaService } from './perfiles-tienda.service.js';
 import { NotasCreditoTiendaService } from './notas-credito-tienda.service.js';
 import { EntradasFacturaService } from './entradas-factura.service.js';
 import { AnalisisTiendaService } from './analisis-tienda.service.js';
+import { ImpresionTiendaService } from './impresion-tienda.service.js';
 import { Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { CrearNotaCreditoPosDto, RegistrarClientePosDto, RegistrarProveedorPosDto, ActualizarPerfilTiendaDto, ActualizarPosConfigDto, AnularPosVentaDto, EstadoOrdenDto, NotaOrdenDto, RecibirTiendaDto, RevisarOrdenDto, SincronizarPosDto, SubirFotoEntradaDto } from './dto/pos.dto.js';
@@ -32,6 +33,7 @@ export class PosController {
     private readonly notasCredito: NotasCreditoTiendaService,
     private readonly entradasFactura: EntradasFacturaService,
     private readonly analisisTienda: AnalisisTiendaService,
+    private readonly impresionTienda: ImpresionTiendaService,
   ) {}
 
   // ---- Terminal de la tienda (cajero, gerencia y administrador del sistema)
@@ -184,6 +186,14 @@ export class PosController {
   @RequirePermissions(Permiso.POS_VER)
   analisis(@Query() q: Record<string, string>) {
     return this.analisisTienda.analisis({ desde: q.desde, hasta: q.hasta, ubicacionId: q.ubicacionId, producto: q.producto, lista: q.lista, agrupar: q.agrupar });
+  }
+
+  // Vigilancia de la impresión de tiquetes: reimpresiones, casos repetidos y lo que dice el navegador de cada caja.
+  @Get('impresion')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions(Permiso.POS_VER)
+  impresion(@Query() q: Record<string, string>) {
+    return this.impresionTienda.resumen({ desde: q.desde, hasta: q.hasta, ubicacionId: q.ubicacionId });
   }
 
   @Get('ventas/lineas')

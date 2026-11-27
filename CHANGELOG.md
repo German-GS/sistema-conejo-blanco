@@ -7,6 +7,13 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.43.0 — 27 nov 2026 — Vigilancia de la impresión de tiquetes en el Panel de tiendas
+- **Pestaña «Impresión» en el Panel de tiendas.** La caja no puede saber si el papel salió; la pestaña lo mide con lo que sí queda anotado. Muestra el porcentaje de ventas **sin tarjeta** que hubo que reimprimir (con tarjeta se reimprime a propósito para la copia del comercio, así que se separa), cuántos tiquetes se reimprimieron **2 o más veces** (señal de impresora pegada o desconectada) y cuántas copias del comercio se sacaron con el botón nuevo.
+- **Semáforo.** Hasta 10 % «Bien», de 10 % a 20 % «Para vigilar», más de 20 % «Alto: revisar el equipo». Con menos de 20 ventas sin tarjeta dice que hay pocos datos. En producción, del 24 al 26 de noviembre, quedó en 12,1 % (66 ventas sin tarjeta, 8 reimpresas). Los límites son una referencia, no una medida del fabricante.
+- **Por día, lista de tiquetes con varias reimpresiones** (con su forma de pago y en cuántos minutos) y **lo que dice el navegador de cada caja** (si espera al cuadro de impresión, si avisa el fin y qué navegador es, desde las lecturas de la versión 1.42.0). Filtra por fechas y tienda; trae atajos de 7, 14 y 30 días.
+- **Solo para la oficina,** con el permiso de ver el punto de venta. No existe en la caja.
+- **Nota técnica:** lectura nueva en el servidor, solo consulta; sin cambios en la base de datos.
+
 ## 1.42.0 — 27 nov 2026 — Impresión más segura y botón de copia del comercio con tarjeta
 - **Impresión: ya no se «desarma» el tiquete a los 1,5 segundos.** Antes de mandar a imprimir, la caja preparaba el tiquete y a los 1,5 s lo desarmaba, esté o no el cuadro de impresión abierto. Si el navegador tardaba en preparar la vista previa, o la volvía a armar al cambiar de impresora u otra opción del cuadro, el tiquete ya no estaba y había que reimprimir. Ahora se desarma cuando el navegador avisa que terminó (o, si nunca avisa, hasta 10 minutos después); en pantalla no cambia nada, porque ese estilo solo vale al imprimir. Se aplica a todo lo que se imprime en la caja (tiquetes, cierre, lista del día, libro diario, notas, comprobantes de entrada).
 - **Botón «Copia del comercio (voucher)».** Cuando la venta incluye tarjeta, la pantalla «VENTA REGISTRADA» muestra este botón arriba de «Reimprimir». Saca el tiquete con el rótulo «COPIA DEL COMERCIO · adjuntar al voucher del datáfono», como un trabajo de impresión aparte, y no dice «Reimpresión». En producción el 68 % de las ventas con tarjeta se reimprimían (a propósito, para sacar esa copia) contra el 12 % de las de efectivo.
