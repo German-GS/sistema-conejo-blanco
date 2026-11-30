@@ -22,6 +22,7 @@ import { Usuario } from '../usuarios/usuario.entity.js';
 import { PosService } from './pos.service.js';
 import { AnalisisTiendaService } from './analisis-tienda.service.js';
 import { ImpresionTiendaService } from './impresion-tienda.service.js';
+import { UnidadesVentaService } from './unidades-venta.service.js';
 import { PosController } from './pos.controller.js';
 import { InventarioModule } from '../inventario/inventario.module.js';
 import { ContabilidadModule } from '../contabilidad/contabilidad.module.js';
@@ -37,7 +38,7 @@ import { PosNotaCredito, PosNotaCreditoLinea } from './notas-credito-tienda.enti
 
 @Module({
   imports: [TypeOrmModule.forFeature([EntradaFacturaTienda, EntradaFacturaTiendaLinea, PosVenta, PosVentaLinea, PosPago, PosCaja, PosConfiguracion, OrdenTienda, OrdenTiendaLinea, OrdenTiendaEvento, PosTiendaPerfil, Ubicacion, Usuario, TiendaAsiento, TiendaAsientoLinea, PosGasto, PosDeposito, CuentaBancaria, PosNotaCredito, PosNotaCreditoLinea]), InventarioModule, ContabilidadModule, ConfiguracionModule, TraspasosModule, ClientesModule, ProveedoresModule],
-  providers: [ImpresionTiendaService, AnalisisTiendaService, EntradasFacturaService, PosService, OrdenesTiendaService, PruebasPosService, EspejoPruebaService, AjustesTiendaService, PerfilesTiendaService, LibroTiendaService, NotasCreditoTiendaService],
+  providers: [UnidadesVentaService, ImpresionTiendaService, AnalisisTiendaService, EntradasFacturaService, PosService, OrdenesTiendaService, PruebasPosService, EspejoPruebaService, AjustesTiendaService, PerfilesTiendaService, LibroTiendaService, NotasCreditoTiendaService],
   controllers: [PosController, LibroTiendaController],
   exports: [PosService],
 })

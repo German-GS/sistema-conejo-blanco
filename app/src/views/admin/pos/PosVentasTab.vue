@@ -184,7 +184,7 @@ async function anular() {
     <template v-if="resumen">
       <div class="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <div class="card"><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Vendido</p><p class="mt-1 text-xl font-bold text-slate-900">{{ crc(resumen.kpis.total) }}</p></div>
-        <div class="card"><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Tiquetes</p><p class="mt-1 text-xl font-bold text-slate-900">{{ resumen.kpis.tiquetes }}</p><p class="mt-1 text-xs text-slate-500">{{ resumen.kpis.pares }} pares</p></div>
+        <div class="card"><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Tiquetes</p><p class="mt-1 text-xl font-bold text-slate-900">{{ resumen.kpis.tiquetes }}</p><p class="mt-1 text-xs text-slate-500">{{ resumen.kpis.pares }} unidades</p></div>
         <div class="card"><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Tiquete promedio</p><p class="mt-1 text-xl font-bold text-slate-900">{{ crc(resumen.kpis.ticketPromedio) }}</p></div>
         <div class="card"><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Anulados</p><p class="mt-1 text-xl font-bold text-slate-900">{{ resumen.kpis.anuladas }}</p></div>
         <div class="card"><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Cobrados sin internet</p><p class="mt-1 text-xl font-bold text-slate-900">{{ resumen.kpis.sinConexion }}</p></div>
@@ -192,7 +192,7 @@ async function anular() {
       <div class="grid grid-cols-1 gap-3 xl:grid-cols-2">
         <div class="card"><p class="mb-1 text-sm font-semibold text-slate-900">Venta por día</p><BarrasPeriodo :periodos="periodos" :nombres="['Ventas']" :formato="crc" /></div>
         <div class="card"><p class="mb-2 text-sm font-semibold text-slate-900">Por forma de pago</p><BarrasHorizontales :filas="resumen.porMedio.map((m) => ({ etiqueta: MEDIO[m.etiqueta] ?? m.etiqueta, valor: m.monto }))" :formato="crc" color="#0ea5e9" /></div>
-        <div class="card xl:col-span-2"><p class="mb-2 text-sm font-semibold text-slate-900">Productos más vendidos</p><BarrasHorizontales :filas="resumen.topProductos.map((p) => ({ etiqueta: p.etiqueta, valor: p.monto, extra: `${p.pares} pares` }))" :formato="crc" color="#10b981" /></div>
+        <div class="card xl:col-span-2"><p class="mb-2 text-sm font-semibold text-slate-900">Productos más vendidos</p><BarrasHorizontales :filas="resumen.topProductos.map((p) => ({ etiqueta: p.etiqueta, valor: p.monto, extra: `${p.pares} unidades` }))" :formato="crc" color="#10b981" /></div>
       </div>
     </template>
 
@@ -200,7 +200,7 @@ async function anular() {
       <p class="mb-2 text-sm font-semibold text-slate-900">Tiquetes</p>
       <div class="tabla-fija">
       <table class="w-full min-w-[40rem] text-sm">
-        <thead><tr class="border-b border-slate-200 text-left text-xs text-slate-500"><th class="py-1 pr-2">Tiquete</th><th class="py-1 pr-2">Fecha</th><th class="py-1 pr-2">Cajero</th><th class="py-1 pr-2">Pago</th><th class="py-1 pr-2 text-right">Pares</th><th class="py-1 pr-2 text-right">Total</th><th class="py-1">Estado</th></tr></thead>
+        <thead><tr class="border-b border-slate-200 text-left text-xs text-slate-500"><th class="py-1 pr-2">Tiquete</th><th class="py-1 pr-2">Fecha</th><th class="py-1 pr-2">Cajero</th><th class="py-1 pr-2">Pago</th><th class="py-1 pr-2 text-right">Unidades</th><th class="py-1 pr-2 text-right">Total</th><th class="py-1">Estado</th></tr></thead>
         <tbody>
           <tr v-for="v in ventas" :key="v.id" class="cursor-pointer border-b border-slate-100 hover:bg-slate-50" :class="v.estado === 'anulada' ? 'opacity-60' : ''" @click="ver(v)">
             <td class="py-1 pr-2 font-mono text-xs">{{ v.numeroTexto }}<span v-if="v.prueba" class="ml-1 rounded-full bg-amber-500 px-1.5 text-[10px] font-extrabold text-white">PRUEBA</span></td><td class="py-1 pr-2">{{ v.fecha }}</td><td class="py-1 pr-2">{{ v.cajero }}<span v-if="v.cliente" class="block text-xs text-slate-500">{{ v.cliente }}</span></td><td class="py-1 pr-2 text-xs">{{ (v.medios ?? '').split(', ').map((m) => MEDIO[m] ?? m).join(', ') }}</td>

@@ -254,7 +254,7 @@ export class PosService {
     const [variantes, ultimo, clientes, cfg, ultimaOrden, recientes] = await Promise.all([
       this.dataSource.query(
         `SELECT v.id AS "varianteId", p.id AS "productoId", p.codigo, p.nombre, v.color, v.precio_tienda::float8 AS precio, v.precio_tienda_2::float8 AS precio2, v.precio_tienda_3::float8 AS precio3,
-                v.aplica_promo AS "aplicaPromo", v.aplica_mayorista AS "aplicaMayorista", COALESCE(v.codigo_barras, ov.codigo_barras) AS "codigoBarras",
+                v.aplica_promo AS "aplicaPromo", v.aplica_mayorista AS "aplicaMayorista", v.unidad_venta AS unidad, COALESCE(v.codigo_barras, ov.codigo_barras) AS "codigoBarras",
                 p.descripcion, (SELECT f.url FROM producto_fotos f WHERE f.producto_id = p.id ORDER BY f.creado_en LIMIT 1) AS foto,
                 p.es_prueba AS prueba, (p.ubicacion_exclusiva_id IS NOT NULL) AS exclusivo, v.rebajo_max_pct AS "rebajoMaxPct", CEIL(COALESCE(s.costo_promedio, v.costo, 0))::float8 AS piso, COALESCE(s.cantidad, 0)::int AS stock, COALESCE(s.stock_minimo, 0)::int AS minimo,
                 COALESCE((SELECT SUM(sb.cantidad) FROM stock_ubicaciones sb JOIN ubicaciones ub ON ub.id = sb.ubicacion_id WHERE sb.variante_id = v.id AND ub.tipo = 'bodega_distribucion' AND ub.activa), 0)::int AS bodega

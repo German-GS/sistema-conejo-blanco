@@ -4,6 +4,7 @@ import Cargando from '../../../components/Cargando.vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import { api, ApiError } from '../../../lib/api.js';
 import { formatearColones } from '../../../lib/format.js';
+import { UNIDADES, nombreUnidad, unidadValida } from '../../../lib/unidades.js';
 
 const props = defineProps({ ubicaciones: { type: Array, default: () => [] } });
 const tienda = ref('');
@@ -15,6 +16,8 @@ const guardando = ref(false);
 const error = ref('');
 const aviso = ref('');
 const factor = ref('');
+const filtroUnidad = ref('');
+const unidadMasiva = ref('pieza');
 
 watch(
   () => props.ubicaciones,
@@ -45,6 +48,7 @@ async function cargar() {
               codigo: p.codigo,
               nombre: p.nombre,
               color: v.color,
+              unidad: unidadValida(v.unidadVenta),
               precioPorPar: v.precioPorPar,
               costo: v.costo,
               precioTienda: v.precioTienda ?? '',
@@ -56,7 +60,7 @@ async function cargar() {
               codigoBarras: v.codigoBarras ?? '',
               stock: s?.cantidad ?? 0,
               minimo: s?.stockMinimo ?? 0,
-              orig: { precioTienda: v.precioTienda ?? '', precio2: v.precioTienda2 ?? '', precio3: v.precioTienda3 ?? '', aplicaPromo: !!v.aplicaPromo, aplicaMayorista: !!v.aplicaMayorista, codigoBarras: v.codigoBarras ?? '', minimo: s?.stockMinimo ?? 0, rebajoMaxPct: Number(v.rebajoMaxPct ?? 0) },
+              orig: { unidad: unidadValida(v.unidadVenta), precioTienda: v.precioTienda ?? '', precio2: v.precioTienda2 ?? '', precio3: v.precioTienda3 ?? '', aplicaPromo: !!v.aplicaPromo, aplicaMayorista: !!v.aplicaMayorista, codigoBarras: v.codigoBarras ?? '', minimo: s?.stockMinimo ?? 0, rebajoMaxPct: Number(v.rebajoMaxPct ?? 0) },
             };
           }),
       )
@@ -72,7 +76,7 @@ watch(tienda, cargar);
 
 const visibles = computed(() => {
   const palabras = sinTildes(buscar.value).split(/\s+/).filter(Boolean);
-  return filas.value.filter((f) => (!soloSinPrecio.value || !f.precioTienda) && palabras.every((p) => sinTildes(`${f.codigo} ${f.nombre} ${f.color} ${f.codigoBarras}`).includes(p)));
+  return filas.value.filter((f) => (!soloSinPrecio.value || !f.precioTienda) && (!filtroUnidad.value || f.unidad === filtroUnidad.value) && palabras.every((p) => sinTildes(`${f.codigo} ${f.nombre} ${f.color} ${f.codigoBarras}`).includes(p)));
 });
 const cambioPrecio = (f) => String(f.precioTienda ?? '') !== String(f.orig.precioTienda ?? '');
 const cambioCodigo = (f) => (f.codigoBarras ?? '') !== (f.orig.codigoBarras ?? '');
@@ -80,9 +84,10 @@ const cambioMinimo = (f) => Number(f.minimo || 0) !== Number(f.orig.minimo || 0)
 const cambioRebajo = (f) => Number(f.rebajoMaxPct) !== Number(f.orig.rebajoMaxPct);
 const cambioPrecio2 = (f) => String(f.precio2 ?? '') !== String(f.orig.precio2 ?? '');
 const cambioPrecio3 = (f) => String(f.precio3 ?? '') !== String(f.orig.precio3 ?? '');
+const cambioUnidad = (f) => f.unidad !== f.orig.unidad;
 const cambioMarcas = (f) => f.aplicaPromo !== f.orig.aplicaPromo || f.aplicaMayorista !== f.orig.aplicaMayorista;
-// Cambios que se guardan en la variante (precios, marcas, rebajo y código de barras).
-const cambioVariante = (f) => cambioPrecio(f) || cambioCodigo(f) || cambioRebajo(f) || cambioPrecio2(f) || cambioPrecio3(f) || cambioMarcas(f);
+// Cambios que se guardan en la variante (precios, marcas, rebajo, unidad de venta y código de barras).
+const cambioVariante = (f) => cambioUnidad(f) || cambioPrecio(f) || cambioCodigo(f) || cambioRebajo(f) || cambioPrecio2(f) || cambioPrecio3(f) || cambioMarcas(f);
 const sucias = computed(() => filas.value.filter((f) => cambioVariante(f) || cambioMinimo(f)));
 const sinPrecio = computed(() => filas.value.filter((f) => !f.precioTienda).length);
 
@@ -103,6 +108,14 @@ function generarCodigos() {
     n += 1;
   }
   aviso.value = n ? `Se asignaron ${n} códigos. Revise y guarde; luego imprima las etiquetas con ese código.` : 'Todos los productos ya tienen código de barras.';
+}
+
+// Pone la misma unidad de venta a todo lo que se ve con el filtro actual (por ejemplo, buscar «pijama» y pasarlas a «juego»).
+function aplicarUnidad() {
+  const afectadas = visibles.value.filter((f) => f.unidad !== unidadMasiva.value);
+  for (const f of visibles.value) f.unidad = unidadMasiva.value;
+  error.value = '';
+  aviso.value = afectadas.length ? `${afectadas.length} fila(s) pasan a «${nombreUnidad(unidadMasiva.value, 1)}». Revise y guarde.` : 'Todo lo que se ve ya tiene esa unidad.';
 }
 
 function rellenarPrecios() {
@@ -126,6 +139,7 @@ async function guardar() {
   try {
     for (const f of sucias.value.filter(cambioVariante)) {
       const cuerpo = {};
+      if (cambioUnidad(f)) cuerpo.unidadVenta = f.unidad;
       if (cambioPrecio(f)) cuerpo.precioTienda = f.precioTienda === '' ? null : Number(f.precioTienda);
       if (cambioPrecio2(f)) cuerpo.precioTienda2 = f.precio2 === '' ? null : Number(f.precio2);
       if (cambioPrecio3(f)) cuerpo.precioTienda3 = f.precio3 === '' ? null : Number(f.precio3);
@@ -137,6 +151,7 @@ async function guardar() {
       if (cambioRebajo(f)) cuerpo.rebajoMaxPct = Math.min(100, Math.max(0, Math.round(Number(f.rebajoMaxPct) || 0)));
       try {
         await api.patch(`/catalogo/productos/variantes/${f.varianteId}`, cuerpo);
+        f.orig.unidad = f.unidad;
         f.orig.precioTienda = f.precioTienda;
         f.orig.precio2 = f.precio2;
         f.orig.precio3 = f.precio3;
@@ -172,30 +187,38 @@ async function guardar() {
   <div class="card flex flex-col gap-3">
     <div>
       <p class="text-base font-semibold text-slate-900">Productos de la tienda</p>
-      <p class="text-sm text-slate-500">Precio al detalle, código de barras (el que lee el lector) y stock mínimo para la alerta de inventario bajo. Un producto sin precio de tienda no aparece en la caja.</p>
+      <p class="text-sm text-slate-500">Precio al detalle, unidad de venta (par, pieza, juego…), código de barras (el que lee el lector) y stock mínimo para la alerta de inventario bajo. Un producto sin precio de tienda no aparece en la caja.</p>
     </div>
     <div class="flex flex-wrap items-end gap-3">
       <label class="flex flex-col text-xs font-semibold text-slate-500">Tienda
         <select v-model="tienda" class="input mt-1"><option v-for="u in ubicaciones" :key="u.id" :value="u.id">{{ u.nombre }}</option></select>
       </label>
       <label class="flex flex-col text-xs font-semibold text-slate-500">Buscar<input v-model="buscar" type="text" placeholder="código, nombre o color" class="input mt-1" /></label>
+      <label class="flex flex-col text-xs font-semibold text-slate-500">Unidad
+        <select v-model="filtroUnidad" class="input mt-1"><option value="">Todas</option><option v-for="u in UNIDADES" :key="u.valor" :value="u.valor">{{ u.etiqueta }}</option></select>
+      </label>
       <label class="flex items-center gap-2 pb-2 text-sm text-slate-700"><input v-model="soloSinPrecio" type="checkbox" /> Solo sin precio de tienda ({{ sinPrecio }})</label>
     </div>
     <div class="flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 p-2">
       <label class="flex flex-col text-xs font-semibold text-slate-500">Rellenar precios vacíos: mayoreo ×<input v-model="factor" type="number" min="0" step="0.05" placeholder="1.5" class="input mt-1 !w-28" /></label>
       <button type="button" class="btn-secondary" @click="rellenarPrecios">Sugerir precios</button>
       <button type="button" class="btn-secondary" @click="generarCodigos">Asignar códigos de barras faltantes</button>
+      <label class="flex flex-col text-xs font-semibold text-slate-500">Unidad de venta de lo que se ve ({{ visibles.length }})
+        <select v-model="unidadMasiva" class="input mt-1"><option v-for="u in UNIDADES" :key="u.valor" :value="u.valor">{{ u.etiqueta }}</option></select>
+      </label>
+      <button type="button" class="btn-secondary" :disabled="!visibles.length" @click="aplicarUnidad">Poner esa unidad</button>
     </div>
     <p v-if="error" class="text-sm font-medium text-red-600">{{ error }}</p>
     <p v-if="aviso" class="text-sm text-green-600">{{ aviso }}</p>
     <Cargando v-if="cargando" texto="Cargando…" compacto />
     <div class="tabla-fija">
-      <table class="w-full min-w-[80rem] text-sm">
-        <thead><tr class="border-b border-slate-200 text-left text-xs text-slate-500"><th class="py-1 pr-2">Producto</th><th class="py-1 pr-2">Color</th><th class="py-1 pr-2 text-right">Mayoreo</th><th class="py-1 pr-2">Precio tienda</th><th class="py-1 pr-2" title="Precio 2: se cobra a los pares del mismo código desde el mínimo de promoción (solo si el producto entra en la promoción).">Precio 2 (promo)</th><th class="py-1 pr-2" title="Precio 3: se cobra a clientes mayoristas, a cualquier cantidad (solo si el producto entra en precio mayorista).">Precio 3 (mayorista)</th><th class="py-1 pr-2">Promo</th><th class="py-1 pr-2">Mayorista</th><th class="py-1 pr-2" title="Porcentaje máximo que la caja puede rebajar este producto (0 = no se rebaja). Nunca se vende por debajo del costo.">Rebajo máx. %</th><th class="py-1 pr-2">Código de barras</th><th class="py-1 pr-2 text-right">Existencia</th><th class="py-1">Mínimo</th></tr></thead>
+      <table class="w-full min-w-[88rem] text-sm">
+        <thead><tr class="border-b border-slate-200 text-left text-xs text-slate-500"><th class="py-1 pr-2">Producto</th><th class="py-1 pr-2">Color</th><th class="py-1 pr-2">Unidad</th><th class="py-1 pr-2 text-right">Mayoreo</th><th class="py-1 pr-2">Precio tienda</th><th class="py-1 pr-2" title="Precio 2: se cobra a los pares del mismo código desde el mínimo de promoción (solo si el producto entra en la promoción).">Precio 2 (promo)</th><th class="py-1 pr-2" title="Precio 3: se cobra a clientes mayoristas, a cualquier cantidad (solo si el producto entra en precio mayorista).">Precio 3 (mayorista)</th><th class="py-1 pr-2">Promo</th><th class="py-1 pr-2">Mayorista</th><th class="py-1 pr-2" title="Porcentaje máximo que la caja puede rebajar este producto (0 = no se rebaja). Nunca se vende por debajo del costo.">Rebajo máx. %</th><th class="py-1 pr-2">Código de barras</th><th class="py-1 pr-2 text-right">Existencia</th><th class="py-1">Mínimo</th></tr></thead>
         <tbody>
           <tr v-for="f in visibles" :key="f.varianteId" class="border-b border-slate-100">
             <td class="py-1 pr-2"><span class="font-medium text-slate-800">{{ f.codigo }}</span><span class="block text-xs text-slate-500">{{ f.nombre }}</span></td>
             <td class="py-1 pr-2">{{ f.color }}</td>
+            <td class="py-1 pr-2"><select v-model="f.unidad" class="input !w-28" :class="cambioUnidad(f) ? '!border-blue-500' : ''" :aria-label="`Unidad de venta: ${f.codigo} ${f.color}`"><option v-for="u in UNIDADES" :key="u.valor" :value="u.valor">{{ u.etiqueta }}</option></select></td>
             <td class="py-1 pr-2 text-right tabular-nums text-slate-500">{{ formatearColones(f.precioPorPar) }}</td>
             <td class="py-1 pr-2"><input v-model="f.precioTienda" type="number" min="0" step="0.01" class="input !w-28" :class="cambioPrecio(f) ? '!border-blue-500' : ''" /></td>
             <td class="py-1 pr-2"><input v-model="f.precio2" type="number" min="0" step="0.01" class="input !w-28" :class="cambioPrecio2(f) ? '!border-blue-500' : ''" :aria-label="`Precio 2 (promo): ${f.codigo} ${f.color}`" /></td>
@@ -204,10 +227,10 @@ async function guardar() {
             <td class="py-1 pr-2 text-center"><input v-model="f.aplicaMayorista" type="checkbox" class="size-4" :aria-label="`Entra en precio mayorista: ${f.codigo} ${f.color}`" /></td>
             <td class="py-1 pr-2"><input v-model="f.rebajoMaxPct" type="number" min="0" max="100" step="1" class="input !w-20" :class="cambioRebajo(f) ? '!border-blue-500' : ''" :aria-label="`Rebajo máximo %: ${f.codigo} ${f.color}`" /></td>
             <td class="py-1 pr-2"><input v-model="f.codigoBarras" type="text" maxlength="40" class="input !w-44 font-mono" :class="cambioCodigo(f) ? '!border-blue-500' : ''" /></td>
-            <td class="py-1 pr-2 text-right font-semibold" :class="f.stock <= 0 ? 'text-red-600' : ''">{{ f.stock }}</td>
+            <td class="py-1 pr-2 text-right font-semibold" :class="f.stock <= 0 ? 'text-red-600' : ''">{{ f.stock }}<span class="block text-xs font-normal text-slate-500">{{ nombreUnidad(f.unidad, f.stock) }}</span></td>
             <td class="py-1"><input v-model="f.minimo" type="number" min="0" step="1" class="input !w-20" :class="cambioMinimo(f) ? '!border-blue-500' : ''" /></td>
           </tr>
-          <tr v-if="!visibles.length && !cargando"><td colspan="12" class="py-3 text-slate-500">No hay productos con ese filtro.</td></tr>
+          <tr v-if="!visibles.length && !cargando"><td colspan="13" class="py-3 text-slate-500">No hay productos con ese filtro.</td></tr>
         </tbody>
       </table>
     </div>

@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { NOMBRE_UNIDAD, esUnidadVenta } from './unidades-venta.js';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
 import { unlink } from 'node:fs/promises';
@@ -319,6 +320,11 @@ export class CatalogoService {
     if (dto.aplicaMayorista !== undefined && dto.aplicaMayorista !== variante.aplicaMayorista) {
       cambiosTienda.push(`entra en precio mayorista (precio 3): ${variante.aplicaMayorista ? 'sí → no' : 'no → sí'}`);
     }
+    if (dto.unidadVenta !== undefined && dto.unidadVenta !== variante.unidadVenta) {
+      const nombre = (u: string) => (esUnidadVenta(u) ? NOMBRE_UNIDAD[u].singular : u);
+      cambiosTienda.push(`unidad de venta: ${nombre(variante.unidadVenta)} → ${nombre(dto.unidadVenta)}`);
+      cambios.push(`${nombreActual} — unidad de venta: ${nombre(variante.unidadVenta)} → ${nombre(dto.unidadVenta)}`);
+    }
     if (dto.rebajoMaxPct !== undefined && dto.rebajoMaxPct !== variante.rebajoMaxPct) {
       cambiosTienda.push(`rebajo máximo en caja: ${variante.rebajoMaxPct} % → ${dto.rebajoMaxPct} %`);
       cambios.push(`${nombreActual} — rebajo máximo en caja: ${variante.rebajoMaxPct} % → ${dto.rebajoMaxPct} %`);
@@ -340,6 +346,7 @@ export class CatalogoService {
     if (dto.aplicaPromo !== undefined) variante.aplicaPromo = dto.aplicaPromo;
     if (dto.aplicaMayorista !== undefined) variante.aplicaMayorista = dto.aplicaMayorista;
     if (dto.rebajoMaxPct !== undefined) variante.rebajoMaxPct = dto.rebajoMaxPct;
+    if (dto.unidadVenta !== undefined) variante.unidadVenta = dto.unidadVenta;
     if (nuevoCodigo !== undefined) variante.codigoBarras = nuevoCodigo;
     const guardada = await this.varianteRepo.save(variante);
 

@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue';
 import { pos } from '../../lib/pos.js';
+import { nombreUnidad, textoCantidad, textoTotales } from '../../lib/unidades.js';
 
 // Comprobante de entrada de mercadería por factura de compra, para imprimir (80 mm): de qué comercio y factura vino, qué productos y
 // cuántos pares entraron, y si cambió algún precio. Documento interno de la tienda: no es factura ni mueve dinero.
@@ -21,7 +22,7 @@ const fechaTexto = (iso) => {
 };
 const registrada = computed(() => new Date(props.datos.registradaEn).toLocaleString('es-CR', { timeZone: 'America/Costa_Rica', hour12: false }));
 const etiqueta = (l) => `${l.codigo}${l.color && l.color !== 'Único' ? ` ${l.color}` : ''}`;
-const totalPares = computed(() => props.datos.lineas.reduce((a, l) => a + l.pares, 0));
+const totalTexto = computed(() => textoTotales(props.datos.lineas.map((l) => ({ unidad: l.unidad, cantidad: l.pares }))));
 const hayCambios = (l) => (l.precios ?? []).length > 0;
 const NOMBRE = { 1: 'Precio 1 (detalle)', 2: 'Precio 2 (promo)', 3: 'Precio 3 (mayor)' };
 </script>
@@ -45,8 +46,8 @@ const NOMBRE = { 1: 'Precio 1 (detalle)', 2: 'Precio 2 (promo)', 3: 'Precio 3 (m
     <div v-for="(l, i) in datos.lineas" :key="i" class="linea">
       <p class="negrita">{{ etiqueta(l) }}</p>
       <p v-if="l.nombre" class="chico">{{ quitarTildes(l.nombre) }}</p>
-      <p class="ren">{{ renglon('  Pares:', l.pares) }}</p>
-      <p v-if="l.costo" class="ren">{{ renglon('  Costo por par:', monto(l.costo)) }}</p>
+      <p class="ren">{{ renglon('  Cantidad:', textoCantidad(l.pares, l.unidad)) }}</p>
+      <p v-if="l.costo" class="ren">{{ renglon(`  Costo por ${nombreUnidad(l.unidad, 1)}:`, monto(l.costo)) }}</p>
       <p v-if="l.costo" class="ren">{{ renglon('  Subtotal:', monto(l.pares * l.costo)) }}</p>
       <template v-if="hayCambios(l)">
         <div v-for="p in l.precios" :key="p.n">
@@ -58,7 +59,8 @@ const NOMBRE = { 1: 'Precio 1 (detalle)', 2: 'Precio 2 (promo)', 3: 'Precio 3 (m
     </div>
     <p class="sep">{{ LINEA }}</p>
     <p class="ren">{{ renglon('Productos:', datos.lineas.length) }}</p>
-    <p class="ren total">{{ renglon('TOTAL PARES:', totalPares) }}</p>
+    <p class="ren total">{{ renglon('TOTAL:', '') }}</p>
+    <p class="ren total">{{ `  ${totalTexto}` }}</p>
     <template v-if="datos.nota">
       <p class="sep">{{ LINEA }}</p>
       <p class="chico">Nota: {{ datos.nota }}</p>

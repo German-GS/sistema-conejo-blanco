@@ -59,6 +59,10 @@ export class VarianteProducto {
   @Column({ type: 'int', name: 'rebajo_max_pct', default: 0 })
   rebajoMaxPct: number;
 
+  // Unidad en que se vende y se cuenta en la tienda: par, pieza, juego, paquete o docena (ver unidades-venta.ts). Por defecto, par.
+  @Column({ type: 'varchar', length: 12, name: 'unidad_venta', default: 'par' })
+  unidadVenta: string;
+
   // Lo que lee el lector de código en la caja. Si está vacío, el POS busca por código de producto y color.
   @Column({ type: 'varchar', name: 'codigo_barras', length: 40, nullable: true, unique: true })
   codigoBarras: string | null;

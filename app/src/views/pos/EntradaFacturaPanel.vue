@@ -1,8 +1,9 @@
 <script setup>
 import { computed, onMounted, ref, toRef } from 'vue';
-import { borradorDeEntrada, buscar, hayBorradorEntrada, totalFacturaCuadra, entradasPorEnviar, entradasRechazadas, fotoDeEntrada, fotosPorSubir, guardarEntradaFactura, listarEntradas, pos, reducirFoto, reintentarEntradas, stockDe } from '../../lib/pos.js';
+import { unidadDe, borradorDeEntrada, buscar, hayBorradorEntrada, totalFacturaCuadra, entradasPorEnviar, entradasRechazadas, fotoDeEntrada, fotosPorSubir, guardarEntradaFactura, listarEntradas, pos, reducirFoto, reintentarEntradas, stockDe } from '../../lib/pos.js';
 import { formatearColones } from '../../lib/format.js';
 import { confirmar } from '../../lib/confirmar.js';
+import { nombreUnidad, textoTotales } from '../../lib/unidades.js';
 import { useAuthStore } from '../../stores/auth.js';
 
 // Entrada de mercadería por factura de compra. Solo sube el inventario de la tienda: no genera asientos, pagos ni cambios al cierre de caja.
@@ -31,6 +32,8 @@ const recuperada = ref(false);
 
 const resultados = computed(() => (texto.value.trim().length >= 2 ? buscar(texto.value, 8, true) : []));
 const pares = computed(() => lineas.value.reduce((a, l) => a + (Math.round(Number(l.cantidad)) || 0), 0));
+const textoCantidades = computed(() => textoTotales(lineas.value.map((l) => ({ unidad: l.unidad, cantidad: Math.round(Number(l.cantidad)) || 0 }))));
+const textoDeFactura = (e) => textoTotales((e.lineas ?? []).map((l) => ({ unidad: l.unidad ?? unidadDe(l.varianteId), cantidad: l.pares })));
 // Costo promedio estimado después de la entrada (el servidor lo calcula de nuevo con la existencia real).
 function costoNuevo(l) {
   const c = Number(l.costo);
@@ -61,7 +64,7 @@ const etiqueta = (v) => `${v.codigo}${v.color && v.color !== 'Único' ? ` ${v.co
 function agregar(v) {
   const ya = lineas.value.find((l) => l.varianteId === v.varianteId);
   if (ya) ya.cantidad = Number(ya.cantidad || 0) + 1;
-  else lineas.value.push({ varianteId: v.varianteId, codigo: v.codigo, color: v.color, nombre: v.nombre, cantidad: 1, costo: '', precio1: v.precio ?? '', precio2: v.precio2 ?? '', precio3: v.precio3 ?? '', orig: [v.precio ?? '', v.precio2 ?? '', v.precio3 ?? ''], aplicaPromo: !!v.aplicaPromo, aplicaMayorista: !!v.aplicaMayorista, costoActual: Number(v.piso) > 0 ? Number(v.piso) : null });
+  else lineas.value.push({ varianteId: v.varianteId, codigo: v.codigo, color: v.color, nombre: v.nombre, cantidad: 1, unidad: unidadDe(v.varianteId), costo: '', precio1: v.precio ?? '', precio2: v.precio2 ?? '', precio3: v.precio3 ?? '', orig: [v.precio ?? '', v.precio2 ?? '', v.precio3 ?? ''], aplicaPromo: !!v.aplicaPromo, aplicaMayorista: !!v.aplicaMayorista, costoActual: Number(v.piso) > 0 ? Number(v.piso) : null });
   texto.value = '';
 }
 async function elegirFoto(ev) {
@@ -104,6 +107,7 @@ function armarComprobante() {
         codigo: l.codigo,
         color: l.color,
         nombre: l.nombre,
+        unidad: l.unidad,
         pares: Math.round(Number(l.cantidad)) || 0,
         costo: Number(l.costo) > 0 ? Number(l.costo) : null,
         precios: ['precio1', 'precio2', 'precio3'].map((k, i) => (nuevos[k] ? { n: i + 1, antes: l.orig[i] === '' ? null : Number(l.orig[i]), despues: Number(nuevos[k]) } : null)).filter(Boolean),
@@ -126,6 +130,7 @@ function comprobanteDe(e) {
       codigo: l.codigo,
       color: l.color,
       nombre: l.nombre,
+      unidad: l.unidad ?? unidadDe(l.varianteId),
       pares: l.pares,
       costo: l.costo,
       precios: [1, 2, 3].map((n) => (l[`precio${n}`] ? { n, antes: l[`precio${n}Antes`] ?? null, despues: l[`precio${n}`] } : null)).filter(Boolean),
@@ -149,7 +154,7 @@ async function guardar() {
     });
     ultimoComprobante.value = comprobante;
     recuperada.value = false;
-    ok.value = `Factura ${form.numeroFactura.trim()} registrada: ${pares.value} pares sumados al inventario.`;
+    ok.value = `Factura ${form.numeroFactura.trim()} registrada: se sumaron ${textoCantidades.value} al inventario.`;
     lineas.value = [];
     foto.value = '';
     form.proveedor = '';
@@ -185,7 +190,7 @@ function recuperar() {
       if (String(l[k]) === String(l.orig?.[i] ?? '')) l[k] = nuevos[i]; // el precio que no se tocó se actualiza al de hoy
     });
     l.orig = nuevos;
-    Object.assign(l, { codigo: v.codigo, color: v.color, nombre: v.nombre, aplicaPromo: !!v.aplicaPromo, aplicaMayorista: !!v.aplicaMayorista, costoActual: Number(v.piso) > 0 ? Number(v.piso) : null });
+    Object.assign(l, { unidad: unidadDe(l.varianteId), codigo: v.codigo, color: v.color, nombre: v.nombre, aplicaPromo: !!v.aplicaPromo, aplicaMayorista: !!v.aplicaMayorista, costoActual: Number(v.piso) > 0 ? Number(v.piso) : null });
     vigentes.push(l);
   }
   if (vigentes.length !== lineas.value.length) lineas.value = vigentes;
@@ -246,10 +251,10 @@ onMounted(() => {
         <div v-for="(l, i) in lineas" :key="l.varianteId" class="border-b border-slate-100 px-3 py-2 last:border-0">
           <div class="flex items-center gap-2">
             <span class="flex-1 font-bold">{{ etiqueta(l) }}<span class="block text-xs font-normal text-slate-500">{{ l.nombre }}</span></span>
-            <label class="flex flex-col text-xs font-semibold text-slate-500">Pares
-              <input v-model="l.cantidad" type="number" min="1" step="1" inputmode="numeric" class="input !min-h-10 w-20 text-right text-lg font-extrabold" :aria-label="`Pares de ${etiqueta(l)}`" />
+            <label class="flex flex-col text-xs font-semibold capitalize text-slate-500">{{ nombreUnidad(l.unidad, 2) }}
+              <input v-model="l.cantidad" type="number" min="1" step="1" inputmode="numeric" class="input !min-h-10 w-20 text-right text-lg font-extrabold" :aria-label="`Cantidad de ${etiqueta(l)}`" />
             </label>
-            <label class="flex flex-col text-xs font-semibold text-slate-500">Costo por par ₡ (sin IVA)
+            <label class="flex flex-col text-xs font-semibold text-slate-500">Costo por {{ nombreUnidad(l.unidad, 1) }} ₡ (sin IVA)
               <input v-model="l.costo" type="number" min="0" step="0.01" inputmode="decimal" placeholder="sin IVA" class="input !min-h-10 w-28 text-right text-lg font-extrabold" :aria-label="`Costo por par de ${etiqueta(l)}`" />
             </label>
             <button type="button" class="px-2 text-xl text-red-600" :aria-label="`Quitar ${etiqueta(l)}`" @click="lineas.splice(i, 1)">×</button>
@@ -272,7 +277,7 @@ onMounted(() => {
           <p v-else class="mt-1 text-xs text-slate-500">Precios: 1 detalle {{ l.precio1 ? formatearColones(l.precio1) : '—' }} · 2 promoción {{ l.precio2 ? formatearColones(l.precio2) : '—' }} · 3 mayor {{ l.precio3 ? formatearColones(l.precio3) : '—' }}</p>
           <p v-if="preciosBajoCosto(l).length" class="mt-1 rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900">Con este costo, {{ preciosBajoCosto(l).join(', ') }} {{ preciosBajoCosto(l).length > 1 ? 'quedan' : 'queda' }} por debajo del costo y la caja no los podrá cobrar. {{ puedePrecios ? 'Corrija el precio.' : 'Avise a la administración para revisar los precios.' }}</p>
         </div>
-        <p class="px-3 py-2 text-right text-sm font-extrabold text-slate-700">{{ pares }} pares<span v-if="sinCosto" class="ml-2 font-semibold text-red-700">· falta el costo de {{ sinCosto }}</span></p>
+        <p class="px-3 py-2 text-right text-sm font-extrabold text-slate-700">{{ textoCantidades }}<span v-if="sinCosto" class="ml-2 font-semibold text-red-700">· falta el costo de {{ sinCosto }}</span></p>
       </div>
       <div v-if="lineas.length" class="rounded-xl border-2 px-3 py-2 text-sm" :class="cuadra ? 'border-green-300 bg-green-50 text-green-800' : 'border-amber-300 bg-amber-50 text-amber-900'">
         <p class="flex justify-between"><span>Suma de los productos (sin IVA)</span><b class="tabular-nums">{{ formatearColones(sumaProductos) }}</b></p>
@@ -305,7 +310,7 @@ onMounted(() => {
     <div v-if="historial.length" class="mt-4">
       <p class="text-sm font-extrabold text-slate-800">Últimas facturas registradas</p>
       <div v-for="e in historial.slice(0, 10)" :key="e.id" class="mt-1 flex items-center justify-between gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm">
-        <span><b>{{ e.proveedor }}</b> · factura {{ e.numeroFactura }} · {{ e.fecha }}<span class="block text-slate-500">{{ e.pares }} pares · {{ formatearColones(e.monto) }} · {{ e.usuario ?? '' }}</span></span>
+        <span><b>{{ e.proveedor }}</b> · factura {{ e.numeroFactura }} · {{ e.fecha }}<span class="block text-slate-500">{{ textoDeFactura(e) }} · {{ formatearColones(e.monto) }} · {{ e.usuario ?? '' }}</span></span>
         <span class="flex shrink-0 gap-3">
           <button type="button" class="font-bold text-blue-700 underline" @click="emit('imprimir', comprobanteDe(e))">Imprimir</button>
           <button v-if="e.tieneFoto" type="button" class="font-bold text-blue-700 underline" @click="mirar(e)">Ver foto</button>

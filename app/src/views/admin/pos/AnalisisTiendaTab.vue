@@ -106,11 +106,11 @@ const tarjetas = computed(() => {
   const t = (titulo, valor, clave, formato, ayuda) => ({ titulo, valor: formato(valor), cambio: a ? cambio(valor, a[clave]) : null, ayuda });
   return [
     t('Ventas', r.value.ventas, 'ventas', crc, 'Suma de lo cobrado por los productos (sin anulados ni pruebas).'),
-    t('Pares vendidos', r.value.pares, 'pares', num, 'Volumen: cantidad de pares.'),
+    t('Unidades vendidas', r.value.pares, 'pares', num, 'Volumen: cantidad de unidades (pares, piezas, juegos…).'),
     t('Tiquetes', r.value.tiquetes, 'tiquetes', num, 'Cantidad de ventas (clientes atendidos).'),
     t('Ticket promedio', r.value.ticketPromedio, 'ticketPromedio', crc, 'Ventas ÷ tiquetes.'),
-    t('Pares por tiquete', r.value.paresPorTiquete, 'paresPorTiquete', num, 'Cuántos pares lleva cada cliente en promedio.'),
-    t('Precio promedio por par', r.value.precioPromedioPar, 'precioPromedioPar', crc, 'Ventas ÷ pares.'),
+    t('Unidades por tiquete', r.value.paresPorTiquete, 'paresPorTiquete', num, 'Cuántas unidades lleva cada cliente en promedio.'),
+    t('Precio promedio por unidad', r.value.precioPromedioPar, 'precioPromedioPar', crc, 'Ventas ÷ unidades.'),
     t('Utilidad bruta', r.value.utilidadBruta, 'utilidadBruta', crc, `Ventas − costo de lo vendido. Margen ${pct(r.value.margen)}.`),
   ];
 });
@@ -118,7 +118,7 @@ const tarjetas = computed(() => {
 // ---- Ranking de productos
 const MEDIDAS = {
   ventas: { nombre: 'Más vendidos (monto)', corto: 'Ventas', formato: crc, color: '#6366f1' },
-  pares: { nombre: 'Mayor volumen (pares)', corto: 'Pares', formato: num, color: '#0d9488' },
+  pares: { nombre: 'Mayor volumen (unidades)', corto: 'Unidades', formato: num, color: '#0d9488' },
   tiquetes: { nombre: 'Más tiquetes (más clientes lo compran)', corto: 'Tiquetes', formato: num, color: '#7c3aed' },
   utilidadBruta: { nombre: 'Mayor utilidad', corto: 'Utilidad', formato: crc, color: '#16a34a' },
   margen: { nombre: 'Mejor margen', corto: 'Margen', formato: pct, color: '#d97706' },
@@ -135,7 +135,7 @@ const filasRanking = computed(() => {
 });
 const visibles = computed(() => filasRanking.value.slice(0, top.value));
 const nombreFila = (f) => `${f.codigo} · ${f.nombre}${f.color ? ` · ${f.color}` : ''}`;
-const barras = computed(() => visibles.value.map((f) => ({ etiqueta: nombreFila(f), valor: f[medida.value], extra: `${num(f.pares)} pares · ${crc(f.ventas)}` })));
+const barras = computed(() => visibles.value.map((f) => ({ etiqueta: nombreFila(f), valor: f[medida.value], extra: `${num(f.pares)} unidades · ${crc(f.ventas)}` })));
 const totalVentas = computed(() => r.value?.ventas || 0);
 const participacion = (f) => (totalVentas.value > 0 ? (f.ventas / totalVentas.value) * 100 : 0);
 
@@ -145,7 +145,7 @@ function exportar() {
     ['Código', (f) => f.codigo],
     ['Producto', (f) => f.nombre],
     ...(conColor ? [['Color', (f) => f.color]] : []),
-    ['Pares', (f) => f.pares],
+    ['Unidades', (f) => f.pares],
     ['Tiquetes', (f) => f.tiquetes],
     ['Ventas', (f) => f.ventas],
     ['% de las ventas', (f) => Math.round(participacion(f) * 10) / 10],
@@ -158,7 +158,7 @@ function exportar() {
 }
 
 // ---- Gráficos por tiempo (una sola medida para los tres)
-const METRICAS_TIEMPO = [['ventas', 'Ventas (₡)'], ['pares', 'Pares'], ['tiquetes', 'Tiquetes']];
+const METRICAS_TIEMPO = [['ventas', 'Ventas (₡)'], ['pares', 'Unidades'], ['tiquetes', 'Tiquetes']];
 const metricaTiempo = ref('ventas');
 const formatoTiempo = computed(() => (metricaTiempo.value === 'ventas' ? crc : num));
 const colorTiempo = computed(() => ({ ventas: '#6366f1', pares: '#0d9488', tiquetes: '#7c3aed' })[metricaTiempo.value]);
@@ -182,7 +182,7 @@ const mejorDia = computed(() => {
 });
 
 // ---- Desgloses
-const filasVenta = (lista, etiqueta = (x) => x.etiqueta) => (lista ?? []).map((x) => ({ etiqueta: etiqueta(x), valor: x.ventas, extra: `${num(x.pares ?? 0)} pares · ${x.tiquetes} tiquetes` }));
+const filasVenta = (lista, etiqueta = (x) => x.etiqueta) => (lista ?? []).map((x) => ({ etiqueta: etiqueta(x), valor: x.ventas, extra: `${num(x.pares ?? 0)} unidades · ${x.tiquetes} tiquetes` }));
 const porTienda = computed(() => filasVenta(datos.value?.porTienda));
 const porCajero = computed(() => filasVenta(datos.value?.porCajero));
 const porLista = computed(() => filasVenta(datos.value?.porLista, (x) => LISTA[x.etiqueta] ?? x.etiqueta));
@@ -239,7 +239,7 @@ const rangoTexto = computed(() => (desde.value || hasta.value ? `${desde.value ?
         </div>
         <p class="-mt-2 text-xs text-slate-500">
           Período: {{ rangoTexto }}<template v-if="r.rangoAnterior"> · se compara con {{ formatearFecha(r.rangoAnterior[0]) }} al {{ formatearFecha(r.rangoAnterior[1]) }}</template>.
-          <template v-if="r.devoluciones && r.devoluciones.notas"> Notas de crédito en el período: {{ r.devoluciones.notas }} ({{ r.devoluciones.pares }} pares, {{ crc(r.devoluciones.monto) }}); no se restan de las ventas de arriba.</template>
+          <template v-if="r.devoluciones && r.devoluciones.notas"> Notas de crédito en el período: {{ r.devoluciones.notas }} ({{ r.devoluciones.pares }} unidades, {{ crc(r.devoluciones.monto) }}); no se restan de las ventas de arriba.</template>
           <template v-if="r.lineasSinCosto"> {{ r.lineasSinCosto }} líneas vendidas no tienen costo guardado y cuentan con costo ₡0 (la utilidad de esas queda alta).</template>
         </p>
 
@@ -248,7 +248,7 @@ const rangoTexto = computed(() => (desde.value || hasta.value ? `${desde.value ?
           <div class="flex flex-wrap items-end justify-between gap-3">
             <div>
               <p class="text-base font-semibold text-slate-900">Ranking de productos</p>
-              <p class="text-sm text-slate-500">Escoja qué medir: lo que más dinero deja, lo que más pares mueve, lo que más ganancia da o lo que menos se vende.</p>
+              <p class="text-sm text-slate-500">Escoja qué medir: lo que más dinero deja, lo que más unidades mueve, lo que más ganancia da o lo que menos se vende.</p>
             </div>
             <button type="button" class="btn-secondary" @click="exportar">Descargar CSV</button>
           </div>
@@ -272,7 +272,7 @@ const rangoTexto = computed(() => (desde.value || hasta.value ? `${desde.value ?
               <thead class="whitespace-nowrap bg-slate-50 text-left text-xs font-semibold text-slate-600">
                 <tr>
                   <th class="px-3 py-2">#</th><th class="px-3 py-2">Código</th><th class="px-3 py-2">Producto</th><th v-if="nivel === 'color'" class="px-3 py-2">Color</th>
-                  <th class="px-3 py-2 text-right">Pares</th><th class="px-3 py-2 text-right">Tiquetes</th><th class="px-3 py-2 text-right">Ventas</th><th class="px-3 py-2 text-right">% del total</th>
+                  <th class="px-3 py-2 text-right">Unidades</th><th class="px-3 py-2 text-right">Tiquetes</th><th class="px-3 py-2 text-right">Ventas</th><th class="px-3 py-2 text-right">% del total</th>
                   <th class="px-3 py-2 text-right">Utilidad</th><th class="px-3 py-2 text-right">Margen</th><th v-if="nivel === 'producto'" class="px-3 py-2">Última venta</th>
                 </tr>
               </thead>

@@ -52,8 +52,8 @@ export class EspejoPruebaService {
       [ubicacionId],
     );
     await m.query(`
-      INSERT INTO variantes_producto (producto_id, color, precio_por_par, costo, precio_tienda, precio_tienda_2, precio_tienda_3, aplica_promo, aplica_mayorista, rebajo_max_pct, codigo_barras, activo, copia_de_id)
-      SELECT t.id, v.color, v.precio_por_par, v.costo, v.precio_tienda, v.precio_tienda_2, v.precio_tienda_3, v.aplica_promo, v.aplica_mayorista, v.rebajo_max_pct, NULL, true, v.id
+      INSERT INTO variantes_producto (producto_id, color, precio_por_par, costo, precio_tienda, precio_tienda_2, precio_tienda_3, aplica_promo, aplica_mayorista, rebajo_max_pct, unidad_venta, codigo_barras, activo, copia_de_id)
+      SELECT t.id, v.color, v.precio_por_par, v.costo, v.precio_tienda, v.precio_tienda_2, v.precio_tienda_3, v.aplica_promo, v.aplica_mayorista, v.rebajo_max_pct, v.unidad_venta, NULL, true, v.id
       FROM productos t
       JOIN variantes_producto v ON v.producto_id = t.copia_de_id AND v.activo
       JOIN stock_ubicaciones s ON s.variante_id = v.id AND s.ubicacion_id = t.ubicacion_exclusiva_id

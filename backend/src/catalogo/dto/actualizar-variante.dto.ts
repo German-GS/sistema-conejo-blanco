@@ -1,4 +1,5 @@
-import { IsBoolean, IsInt, IsNumber, IsOptional, IsPositive, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsPositive, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { UNIDADES_VENTA } from '../unidades-venta.js';
 
 export class ActualizarVarianteDto {
   @IsOptional()
@@ -51,6 +52,11 @@ export class ActualizarVarianteDto {
   @IsOptional()
   @IsBoolean()
   aplicaMayorista?: boolean;
+
+  // Unidad en que se vende y se cuenta en la tienda: par, pieza, juego, paquete o docena.
+  @IsOptional()
+  @IsIn([...UNIDADES_VENTA], { message: 'La unidad de venta debe ser par, pieza, juego, paquete o docena.' })
+  unidadVenta?: string;
 
   // Rebajo máximo en caja, en porcentaje (0 a 100). 0 = no se rebaja.
   @IsOptional()

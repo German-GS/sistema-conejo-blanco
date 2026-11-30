@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue';
 import { pos } from '../../lib/pos.js';
+import { textoCantidad, textoTotales } from '../../lib/unidades.js';
 
 // Lista del día para imprimir (80 mm): lo que se vendió en la tienda ese día, consolidado por código y color.
 // Solo mercadería: no incluye gastos, depósitos ni movimientos de caja. Documento interno, no es factura.
@@ -18,7 +19,7 @@ const fechaTexto = computed(() => {
   const [a, m, d] = String(props.lista.dia).split('-');
   return `${d}/${m}/${a}`;
 });
-const totalPares = computed(() => props.lista.productos.reduce((a, p) => a + p.pares, 0));
+const totalTexto = computed(() => textoTotales(props.lista.productos.map((p) => ({ unidad: p.unidad, cantidad: p.pares }))));
 const totalMonto = computed(() => Math.round(props.lista.productos.reduce((a, p) => a + p.monto, 0) * 100) / 100);
 </script>
 
@@ -31,16 +32,17 @@ const totalMonto = computed(() => Math.round(props.lista.productos.reduce((a, p)
     <p class="centro">{{ fechaTexto }}</p>
     <p class="centro chico">Consolidado de mercadería (sin gastos)</p>
     <p class="sep">{{ LINEA }}</p>
-    <p class="ren negrita">{{ renglon('Código / Color', 'Pares') }}</p>
+    <p class="ren negrita">{{ renglon('Código / Color', 'Cantidad') }}</p>
     <p class="ren negrita">{{ renglon('', 'Monto') }}</p>
     <p class="sep">{{ LINEA }}</p>
     <div v-for="(p, i) in lista.productos" :key="i" class="linea">
       <p>{{ p.codigo }}{{ p.color && p.color !== 'Único' ? ` ${p.color}` : '' }}</p>
-      <p class="ren">{{ renglon(`  ${p.pares} par(es)`, monto(p.monto)) }}</p>
+      <p class="ren">{{ renglon(`  ${textoCantidad(p.pares, p.unidad)}`, monto(p.monto)) }}</p>
     </div>
     <p v-if="!lista.productos.length" class="centro">No hay ventas en este día.</p>
     <p class="sep">{{ LINEA }}</p>
-    <p class="ren negrita">{{ renglon('Pares vendidos:', totalPares) }}</p>
+    <p class="ren negrita">{{ renglon('Vendido:', '') }}</p>
+    <p class="ren negrita">{{ `  ${totalTexto}` }}</p>
     <p class="ren total">{{ renglon('TOTAL VENDIDO:', monto(totalMonto)) }}</p>
     <p class="sep">{{ LINEA }}</p>
     <p class="centro chico">Impreso: {{ lista.impresoEn }}</p>

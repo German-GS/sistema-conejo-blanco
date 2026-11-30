@@ -17,9 +17,10 @@ import { NotasCreditoTiendaService } from './notas-credito-tienda.service.js';
 import { EntradasFacturaService } from './entradas-factura.service.js';
 import { AnalisisTiendaService } from './analisis-tienda.service.js';
 import { ImpresionTiendaService } from './impresion-tienda.service.js';
+import { UnidadesVentaService } from './unidades-venta.service.js';
 import { Req } from '@nestjs/common';
 import type { Request } from 'express';
-import { CorregirFormaPagoDto, CrearNotaCreditoPosDto, RegistrarClientePosDto, RegistrarProveedorPosDto, ActualizarPerfilTiendaDto, ActualizarPosConfigDto, AnularPosVentaDto, EstadoOrdenDto, NotaOrdenDto, RecibirTiendaDto, RevisarOrdenDto, SincronizarPosDto, SubirFotoEntradaDto } from './dto/pos.dto.js';
+import { CambiarUnidadesDto, CorregirFormaPagoDto, CrearNotaCreditoPosDto, RegistrarClientePosDto, RegistrarProveedorPosDto, ActualizarPerfilTiendaDto, ActualizarPosConfigDto, AnularPosVentaDto, EstadoOrdenDto, NotaOrdenDto, RecibirTiendaDto, RevisarOrdenDto, SincronizarPosDto, SubirFotoEntradaDto } from './dto/pos.dto.js';
 
 @Modulo('pos')
 @Controller('pos')
@@ -34,6 +35,7 @@ export class PosController {
     private readonly entradasFactura: EntradasFacturaService,
     private readonly analisisTienda: AnalisisTiendaService,
     private readonly impresionTienda: ImpresionTiendaService,
+    private readonly unidadesVenta: UnidadesVentaService,
   ) {}
 
   // ---- Terminal de la tienda (cajero, gerencia y administrador del sistema)
@@ -73,6 +75,14 @@ export class PosController {
   @RequirePermissions(Permiso.POS_VER)
   fotoHistorialEntrada(@Param('id', ParseUUIDPipe) id: string) {
     return this.entradasFactura.fotoHistorial(id);
+  }
+
+  // Cambiar la unidad de venta (par, pieza, juego…) de productos desde la caja (solo con el permiso de inventario; el servicio lo comprueba).
+  @Post('unidades-venta')
+  @UseGuards(RolesGuard)
+  @RequireRole(Rol.ENCARGADO_TIENDA, Rol.ADMINISTRACION)
+  cambiarUnidades(@Body() dto: CambiarUnidadesDto, @CurrentUser() usuario: UsuarioAutenticado) {
+    return this.unidadesVenta.cambiar(usuario, dto);
   }
 
   @Post('entradas-factura/:id/foto')

@@ -4,6 +4,7 @@ import { dbAll, dbDelete, dbGet, dbPut } from './posDb.js';
 import { descargarRespaldo, hacerCuantoDesdeRespaldo, restaurarRespaldo } from './respaldo.js';
 import { actividadPorEnviar, quitarActividad, registrarActividad } from './actividad.js';
 import { formatearColones } from './format.js';
+import { unidadValida } from './unidades.js';
 
 // Lógica del punto de venta. Todo lo que el cajero hace se guarda primero en esta computadora (IndexedDB) y se
 // envía al servidor cuando hay internet; reenviar nunca duplica porque cada venta lleva su propio id.
@@ -91,6 +92,10 @@ const recibidoPendiente = computed(() => {
 
 export const stockDe = (varianteId) => (pos.stockServidor[varianteId]?.stock ?? 0) - (vendidoPendiente.value[varianteId] ?? 0) + (recibidoPendiente.value[varianteId] ?? 0);
 export const minimoDe = (varianteId) => pos.stockServidor[varianteId]?.minimo ?? 0;
+
+// Unidad en que se vende cada producto (par, pieza, juego…); sin dato, par.
+const unidadesIndice = computed(() => new Map((pos.catalogo?.variantes ?? []).map((v) => [v.varianteId, unidadValida(v.unidad)])));
+export const unidadDe = (varianteId) => unidadesIndice.value.get(varianteId) ?? 'par';
 
 // Se vende solo lo que tiene precio de tienda; el resto del catálogo solo se puede pedir a la bodega.
 export const esVendible = (v) => v.precio !== null && v.precio !== undefined;
@@ -625,6 +630,18 @@ export async function crearNotaCredito(tiquete, motivo, lineas) {
     await dbPut('kv', JSON.parse(JSON.stringify(pos.catalogo)), 'catalogo');
   }
   void registrarActividad('nota_credito_creada', `Nota de crédito ${r.codigo} por ${formatearColones(r.total)} sobre ${tiquete.numeroTexto}: ${motivo}`);
+  return r;
+}
+
+// Cambia la unidad de venta (par, pieza, juego…) de productos desde la caja. Necesita internet y el permiso de inventario; vale para todas las
+// tiendas. La caja la muestra al instante (sin esperar a bajar el catálogo).
+export async function cambiarUnidades(varianteIds, unidad) {
+  if (!pos.tienda) throw new Error('Esta terminal no tiene tienda asignada.');
+  if (!navigator.onLine || !pos.enLinea) throw new Error('Para cambiar la unidad necesita internet. Espere a que vuelva la conexión.');
+  const r = await api.post('/pos/unidades-venta', { ubicacionId: pos.tienda.id, unidad, varianteIds });
+  const ids = new Set(varianteIds);
+  for (const v of pos.catalogo?.variantes ?? []) if (ids.has(v.varianteId)) v.unidad = unidad;
+  if (pos.catalogo) await dbPut('kv', JSON.parse(JSON.stringify(pos.catalogo)), 'catalogo');
   return r;
 }
 

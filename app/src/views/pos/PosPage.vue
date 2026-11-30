@@ -6,6 +6,8 @@ import CambiarTema from '../../layout/CambiarTema.vue';
 import { descargarCsv, fechaArchivo } from '../../lib/csv.js';
 import { registrarActividad } from '../../lib/actividad.js';
 import { normalizarParaImpresora } from '../../lib/textoImpresion.js';
+import { UNIDADES, nombreUnidad, textoCantidad, textoTotales } from '../../lib/unidades.js';
+import { cambiarUnidades, unidadDe } from '../../lib/pos.js';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { Banknote, Barcode, Boxes, Cloud, Download, CloudOff, CircleCheck, FlaskConical, CreditCard, Info, KeyRound, Landmark, LogOut, Minus, PackagePlus, Plus, Printer, Receipt, RefreshCw, ScanBarcode, Smartphone, Trash2, Truck, TriangleAlert, Wallet, X } from '@lucide/vue';
@@ -86,7 +88,33 @@ const invFilas = computed(() => {
   const base = invTexto.value.trim() ? buscar(invTexto.value, 500, true) : pos.catalogo?.variantes ?? [];
   return [...base].filter((v) => invTodo.value || stockDe(v.varianteId) > 0 || minimoDe(v.varianteId) > 0).sort((a, b) => a.codigo.localeCompare(b.codigo) || a.color.localeCompare(b.color)).slice(0, 150);
 });
-const invPares = computed(() => invFilas.value.reduce((a, v) => a + Math.max(stockDe(v.varianteId), 0), 0));
+// Cambiar la unidad de venta (par, pieza, juego…) desde el inventario: de un producto o de todo lo que se ve con la búsqueda. Pide el permiso de inventario.
+const unidadMasiva = ref('pieza');
+const cambiandoUnidad = ref(false);
+async function ponerUnidad(filas, unidad) {
+  const cambian = filas.filter((v) => unidadDe(v.varianteId) !== unidad);
+  if (!cambian.length) return avisar(`Todo lo que se ve ya está en «${nombreUnidad(unidad, 1)}».`);
+  const texto = cambian.length === 1
+    ? `¿Cambiar la unidad de ${cambian[0].codigo} ${cambian[0].color} a «${nombreUnidad(unidad, 1)}»?\nLa unidad es del producto y vale para todas las tiendas. No cambia las existencias ni los precios.`
+    : `¿Cambiar la unidad de ${cambian.length} productos a «${nombreUnidad(unidad, 1)}»?\nLa unidad es de cada producto y vale para todas las tiendas. No cambia las existencias ni los precios.`;
+  if (!(await confirmar(texto, { aceptar: 'Sí, cambiar' }))) return;
+  cambiandoUnidad.value = true;
+  try {
+    await cambiarUnidades(cambian.map((v) => v.varianteId), unidad);
+    avisar(`Listo: ${cambian.length === 1 ? 'el producto pasó' : `${cambian.length} productos pasaron`} a «${nombreUnidad(unidad, 1)}».`);
+  } catch (err) {
+    avisar(err instanceof Error ? err.message : 'No se pudo cambiar la unidad.');
+  } finally {
+    cambiandoUnidad.value = false;
+  }
+}
+// El selector de cada fila: si se cancela o falla, vuelve a mostrar la unidad que tiene el producto.
+async function cambiarUnaUnidad(v, ev) {
+  const selector = ev.target;
+  await ponerUnidad([v], selector.value);
+  selector.value = unidadDe(v.varianteId);
+}
+const invTotales = computed(() => textoTotales(invFilas.value.map((v) => ({ unidad: unidadDe(v.varianteId), cantidad: Math.max(stockDe(v.varianteId), 0) }))));
 // La administración puede ir directo a ponerle precio a lo que ya está en la tienda.
 function irAPrecios() {
   try {
@@ -183,6 +211,8 @@ const diferenciaConteo = (v) => Math.round(Number(conteo.value[v.varianteId])) -
 const lineasConteo = computed(() => Object.entries(conteo.value).filter(([, c]) => c !== '' && c !== undefined && c !== null && Number.isFinite(Number(c))).map(([varianteId]) => ({ varianteId, cantidad: diferenciaConteo({ varianteId }) })));
 const paresSuben = computed(() => lineasConteo.value.filter((l) => l.cantidad > 0).reduce((a, l) => a + l.cantidad, 0));
 const paresBajan = computed(() => lineasConteo.value.filter((l) => l.cantidad < 0).reduce((a, l) => a - l.cantidad, 0));
+const textoSuben = computed(() => textoTotales(lineasConteo.value.filter((l) => l.cantidad > 0).map((l) => ({ unidad: unidadDe(l.varianteId), cantidad: l.cantidad }))));
+const textoBajan = computed(() => textoTotales(lineasConteo.value.filter((l) => l.cantidad < 0).map((l) => ({ unidad: unidadDe(l.varianteId), cantidad: -l.cantidad }))));
 const conteoValido = computed(() => (paresSuben.value > 0 || paresBajan.value > 0) && notaConteo.value.trim().length >= 3);
 function empezarConteo() {
   conteo.value = {};
@@ -196,7 +226,7 @@ async function guardarElConteo() {
   guardandoConteo.value = true;
   try {
     await guardarConteo(lineasConteo.value.filter((l) => l.cantidad !== 0), notaConteo.value);
-    avisar(`Ajuste guardado${paresSuben.value ? `: se sumaron ${paresSuben.value} pares` : ''}${paresBajan.value ? `${paresSuben.value ? ' y' : ':'} se restaron ${paresBajan.value} pares` : ''}.`);
+    avisar(`Ajuste guardado${paresSuben.value ? `: se sumaron ${textoSuben.value}` : ''}${paresBajan.value ? `${paresSuben.value ? ' y' : ':'} se restaron ${textoBajan.value}` : ''}.`);
     contando.value = false;
     conteo.value = {};
   } catch (err) {
@@ -275,6 +305,7 @@ const subtotalCarrito = computed(() => Math.round(carrito.value.reduce((a, l) =>
 const total = computed(() => redondearTotal(subtotalCarrito.value));
 const redondeoCarrito = computed(() => Math.round((total.value - subtotalCarrito.value) * 100) / 100);
 const pares = computed(() => carrito.value.reduce((a, l) => a + l.cantidad, 0));
+const textoCarrito = computed(() => textoTotales(carrito.value.map((l) => ({ unidad: unidadDe(l.varianteId), cantidad: l.cantidad }))));
 // Lo más vendido en esta caja (ventas guardadas en la terminal, así funciona sin internet). Sin productos de prueba ni ventas anuladas.
 const masVendidos = computed(() => {
   const vendidos = new Map();
@@ -431,7 +462,7 @@ function quitar(l) {
 }
 async function vaciar() {
   if (carrito.value.length && await confirmar('¿Vaciar el tiquete?')) {
-    void registrarActividad('tiquete_vaciado', `Vació el tiquete sin cobrar: ${carrito.value.reduce((a, l) => a + l.cantidad, 0)} par(es), ${formatearColones(total.value)}`);
+    void registrarActividad('tiquete_vaciado', `Vació el tiquete sin cobrar: ${textoCarrito.value}, ${formatearColones(total.value)}`);
     limpiarTiquete();
   }
   entrada.value?.focus();
@@ -621,7 +652,7 @@ async function imprimirListaDia() {
   listaDiaImpresion.value = {
     tienda: pos.tienda?.nombre ?? '',
     dia: diaVentas.value,
-    productos: productosDelDia.value.map((p) => ({ codigo: p.codigo, color: p.color, pares: p.pares, monto: p.monto })),
+    productos: productosDelDia.value.map((p) => ({ codigo: p.codigo, color: p.color, unidad: p.unidad, pares: p.pares, monto: p.monto })),
     impresoEn: new Date().toLocaleString('es-CR', { timeZone: 'America/Costa_Rica', hour12: false }),
   };
   ventaImpresion.value = null;
@@ -782,12 +813,13 @@ async function buscarNota() {
     buscandoNota.value = false;
   }
 }
+const textoDevueltos = computed(() => (tiqueteNota.value ? textoTotales(tiqueteNota.value.lineas.map((l) => ({ unidad: unidadDe(l.varianteId), cantidad: Math.min(l.disponible, Math.max(0, Math.round(Number(devolver[l.varianteId]) || 0))) }))) : '0 unidades'));
 const paresDevueltos = computed(() => (tiqueteNota.value ? tiqueteNota.value.lineas.reduce((a, l) => a + Math.min(l.disponible, Math.max(0, Math.round(Number(devolver[l.varianteId]) || 0))), 0) : 0));
 const totalDevuelto = computed(() => (tiqueteNota.value ? Math.round(tiqueteNota.value.lineas.reduce((a, l) => a + l.precioUnitario * Math.min(l.disponible, Math.max(0, Math.round(Number(devolver[l.varianteId]) || 0))), 0) * 100) / 100 : 0));
 async function crearNota() {
   errorNota.value = '';
   const lineas = tiqueteNota.value.lineas.map((l) => ({ varianteId: l.varianteId, cantidad: Math.min(l.disponible, Math.max(0, Math.round(Number(devolver[l.varianteId]) || 0))) })).filter((l) => l.cantidad > 0);
-  if (!lineas.length) return (errorNota.value = 'Indique cuántos pares devuelve.');
+  if (!lineas.length) return (errorNota.value = 'Indique cuántas unidades devuelve.');
   if (motivoNota.value.trim().length < 5) return (errorNota.value = 'Escriba el motivo de la devolución.');
   creandoNota.value = true;
   try {
@@ -922,7 +954,7 @@ const productosDelDia = computed(() => {
   for (const v of ventasDelDia.value.filter((x) => !x.anulada)) {
     for (const l of v.lineas) {
       const clave = `${l.codigo}|${l.color}`;
-      const f = mapa.get(clave) ?? { codigo: l.codigo, nombre: l.nombre, color: l.color, pares: 0, monto: 0 };
+      const f = mapa.get(clave) ?? { codigo: l.codigo, nombre: l.nombre, color: l.color, unidad: unidadDe(l.varianteId), pares: 0, monto: 0 };
       f.pares += l.cantidad;
       f.monto = Math.round((f.monto + l.subtotal) * 100) / 100;
       mapa.set(clave, f);
@@ -1151,7 +1183,7 @@ watch(
                   </span>
                   <span class="flex items-end justify-between gap-2">
                     <span class="text-lg font-extrabold text-blue-700">{{ formatearColones(v.precio) }}</span>
-                    <span class="text-right text-xs leading-tight text-slate-500">{{ v.vendidos }} pares vendidos<br />En tienda: {{ stockDe(v.varianteId) }}</span>
+                    <span class="text-right text-xs leading-tight text-slate-500">Vendidos: {{ textoCantidad(v.vendidos, v.unidad) }}<br />En tienda: {{ stockDe(v.varianteId) }}</span>
                   </span>
                 </button>
               </li>
@@ -1175,7 +1207,7 @@ watch(
       <!-- Tiquete en curso -->
       <aside class="flex min-h-0 flex-col rounded-3xl border-2 border-slate-200 bg-white shadow-sm">
         <div class="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-          <p class="text-lg font-extrabold">Tiquete <span class="text-base font-semibold text-slate-500">({{ pares }} {{ pares === 1 ? 'par' : 'pares' }})</span></p>
+          <p class="text-lg font-extrabold">Tiquete <span class="text-base font-semibold text-slate-500">({{ textoCarrito }})</span></p>
           <button v-if="carrito.length" type="button" class="rounded-lg px-3 py-1.5 text-base font-semibold text-red-600 hover:bg-red-50" @click="vaciar">Borrar todo</button>
         </div>
         <div class="border-b border-slate-200 px-4 py-3">
@@ -1236,11 +1268,11 @@ watch(
               <button v-if="puedeLista(l)" type="button" class="rounded-lg border-2 border-slate-300 px-2 py-1 text-sm font-semibold text-slate-700 hover:bg-slate-100" @click="alternarNormal(l)">{{ l.normal ? 'Quitar precio normal' : 'Cobrar a precio normal' }}</button>
               <button type="button" class="ml-auto p-1.5 text-slate-500 hover:text-red-600" aria-label="Quitar" @click="quitar(l)"><Trash2 class="size-5" /></button>
             </div>
-            <p class="mt-1 text-sm text-slate-500">{{ formatearColones(l.precio) }} cada par
+            <p class="mt-1 text-sm text-slate-500">{{ formatearColones(l.precio) }} cada {{ nombreUnidad(unidadDe(l.varianteId), 1) }}
               <span v-if="l.lista !== 'detalle'" class="ml-1 rounded-full bg-violet-100 px-2 text-xs font-bold text-violet-800">{{ NOMBRE_LISTA[l.lista] }}</span>
               <span v-else-if="l.rebaja > 0" class="ml-1 rounded-full bg-violet-100 px-2 text-xs font-bold text-violet-800">rebajado {{ l.rebaja }} %</span>
               <span v-else-if="l.normal" class="text-xs">· precio normal (a pedido)</span>
-              <span v-else-if="faltanParaPromo(l)" class="text-xs">· promoción desde {{ minimoPromo }} pares del mismo código (faltan {{ faltanParaPromo(l) }})</span>
+              <span v-else-if="faltanParaPromo(l)" class="text-xs">· promoción desde {{ minimoPromo }} unidades del mismo código (faltan {{ faltanParaPromo(l) }})</span>
               <span v-else-if="!l.rebajoMaxPct" class="text-xs">· sin rebaja</span>
               <span v-else class="text-xs">· rebaja hasta {{ l.rebajoMaxPct }} %</span>
             </p>
@@ -1554,7 +1586,7 @@ watch(
           </div>
           <div class="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
             <div class="rounded-xl bg-slate-100 p-2"><p class="text-xs font-semibold text-slate-500">Tiquetes</p><p class="text-lg font-extrabold">{{ resumenDia.tiquetes }}</p></div>
-            <div class="rounded-xl bg-slate-100 p-2"><p class="text-xs font-semibold text-slate-500">Pares</p><p class="text-lg font-extrabold">{{ resumenDia.pares }}</p></div>
+            <div class="rounded-xl bg-slate-100 p-2"><p class="text-xs font-semibold text-slate-500">Unidades</p><p class="text-lg font-extrabold">{{ resumenDia.pares }}</p></div>
             <div class="rounded-xl bg-slate-100 p-2"><p class="text-xs font-semibold text-slate-500">Vendido</p><p class="text-lg font-extrabold">{{ formatearColones(resumenDia.monto) }}</p></div>
             <div class="rounded-xl bg-slate-100 p-2"><p class="text-xs font-semibold text-slate-500">Anulados</p><p class="text-lg font-extrabold">{{ resumenDia.anulados }}</p></div>
           </div>
@@ -1564,12 +1596,12 @@ watch(
           </div>
           <div class="mt-1 overflow-x-auto rounded-xl border border-slate-200">
             <table class="w-full text-base">
-              <thead><tr class="border-b border-slate-200 bg-slate-50 text-left text-sm text-slate-600"><th class="px-2 py-1.5">Código</th><th class="px-2 py-1.5">Color</th><th class="px-2 py-1.5 text-right">Pares</th><th class="px-2 py-1.5 text-right">Monto</th></tr></thead>
+              <thead><tr class="border-b border-slate-200 bg-slate-50 text-left text-sm text-slate-600"><th class="px-2 py-1.5">Código</th><th class="px-2 py-1.5">Color</th><th class="px-2 py-1.5 text-right">Cantidad</th><th class="px-2 py-1.5 text-right">Monto</th></tr></thead>
               <tbody>
                 <tr v-for="p in productosDelDia" :key="p.codigo + p.color" class="border-b border-slate-100">
                   <td class="px-2 py-1.5 font-semibold">{{ p.codigo }}<span class="block text-xs font-normal text-slate-500">{{ p.nombre }}</span></td>
                   <td class="px-2 py-1.5">{{ p.color }}</td>
-                  <td class="px-2 py-1.5 text-right tabular-nums">{{ p.pares }}</td>
+                  <td class="px-2 py-1.5 text-right tabular-nums">{{ p.pares }}<span class="block text-xs font-normal text-slate-500">{{ nombreUnidad(p.unidad, p.pares) }}</span></td>
                   <td class="px-2 py-1.5 text-right font-semibold tabular-nums">{{ formatearColones(p.monto) }}</td>
                 </tr>
                 <tr v-if="!productosDelDia.length"><td colspan="4" class="px-2 py-3 text-slate-500">No hay ventas en este día.</td></tr>
@@ -1581,7 +1613,7 @@ watch(
             <button type="button" class="min-h-10 rounded-lg border-2 border-slate-300 px-3 text-sm font-bold text-slate-800 hover:bg-slate-100" @click="mostrarNota = !mostrarNota">Nueva nota de crédito</button>
           </div>
               <div v-if="mostrarNota" class="mt-3 grid gap-2 rounded-xl border border-slate-200 p-3 text-sm">
-                <div class="flex items-center justify-between"><p class="font-bold text-slate-700">Nota de crédito (devolución de pares)</p><button type="button" class="text-sm font-semibold text-slate-500 underline" @click="mostrarNota = false">Cerrar</button></div>
+                <div class="flex items-center justify-between"><p class="font-bold text-slate-700">Nota de crédito (devolución de mercadería)</p><button type="button" class="text-sm font-semibold text-slate-500 underline" @click="mostrarNota = false">Cerrar</button></div>
                 <div class="flex gap-2">
                   <input v-model="numeroTiqueteNota" type="text" maxlength="20" placeholder="Número del tiquete (T01-000123)" class="input !min-h-10 text-sm" @keydown.enter.prevent="buscarNota" />
                   <button type="button" class="min-h-10 shrink-0 rounded-lg border-2 border-slate-300 px-3 font-bold hover:bg-slate-100 disabled:opacity-50" :disabled="buscandoNota" @click="buscarNota">{{ buscandoNota ? 'Buscando…' : 'Buscar' }}</button>
@@ -1594,11 +1626,11 @@ watch(
                       <tr v-for="l in tiqueteNota.lineas" :key="l.varianteId" class="border-b border-slate-100">
                         <td class="py-1">{{ l.codigo }} · {{ l.color }} <span class="text-xs text-slate-500">{{ formatearColones(l.precioUnitario) }} c/u</span></td>
                         <td class="py-1 text-right tabular-nums">{{ l.disponible }}</td>
-                        <td class="py-1 text-right"><input v-model.number="devolver[l.varianteId]" type="number" min="0" :max="l.disponible" :disabled="l.disponible <= 0" class="input !w-20 !min-h-9 text-right text-sm" :aria-label="`Pares a devolver de ${l.codigo} ${l.color}`" /></td>
+                        <td class="py-1 text-right"><input v-model.number="devolver[l.varianteId]" type="number" min="0" :max="l.disponible" :disabled="l.disponible <= 0" class="input !w-20 !min-h-9 text-right text-sm" :aria-label="`Cantidad a devolver de ${l.codigo} ${l.color}`" /></td>
                       </tr>
                     </tbody>
                   </table>
-                  <p class="font-semibold text-slate-800">Saldo a favor del cliente: {{ formatearColones(totalDevuelto) }} ({{ paresDevueltos }} par(es))</p>
+                  <p class="font-semibold text-slate-800">Saldo a favor del cliente: {{ formatearColones(totalDevuelto) }} ({{ textoDevueltos }})</p>
                   <input v-model="motivoNota" type="text" maxlength="200" placeholder="Motivo de la devolución (obligatorio)" class="input !min-h-10 text-sm" />
                   <button type="button" class="min-h-10 rounded-lg bg-slate-800 px-3 font-bold text-white hover:bg-slate-900 disabled:bg-slate-300" :disabled="creandoNota || !pos.enLinea || paresDevueltos === 0" @click="crearNota">{{ creandoNota ? 'Creando…' : 'Crear nota de crédito' }}</button>
                 </template>
@@ -1619,7 +1651,7 @@ watch(
           <p class="mt-1 text-sm text-slate-500">{{ busquedaVentas.trim() ? `Resultados en todos los días guardados: ${ventasFiltradas.length}` : `Del día escogido: ${ventasFiltradas.length}` }}</p>
           <ul class="divide-y divide-slate-100">
             <li v-for="v in ventasFiltradas" :key="v.id" class="flex items-center justify-between gap-2 py-2.5 text-base">
-              <span><span class="font-bold">{{ numeroTexto(v) }}</span> · {{ new Date(v.fecha).toLocaleTimeString('es-CR', { hour: '2-digit', minute: '2-digit', hour12: false }) }} · {{ v.lineas.reduce((a, l) => a + l.cantidad, 0) }} par(es)<span v-if="v.anulada" class="ml-2 rounded-full bg-red-100 px-2 text-sm font-semibold text-red-700">anulado</span><span v-if="!v.enviada" class="ml-2 rounded-full bg-amber-100 px-2 text-sm font-semibold text-amber-800">sin enviar</span></span>
+              <span><span class="font-bold">{{ numeroTexto(v) }}</span> · {{ new Date(v.fecha).toLocaleTimeString('es-CR', { hour: '2-digit', minute: '2-digit', hour12: false }) }} · {{ textoTotales(v.lineas.map((l) => ({ unidad: unidadDe(l.varianteId), cantidad: l.cantidad }))) }}<span v-if="v.anulada" class="ml-2 rounded-full bg-red-100 px-2 text-sm font-semibold text-red-700">anulado</span><span v-if="!v.enviada" class="ml-2 rounded-full bg-amber-100 px-2 text-sm font-semibold text-amber-800">sin enviar</span></span>
               <span class="flex items-center gap-3"><b :class="v.anulada ? 'text-slate-400 line-through' : ''">{{ formatearColones(v.total) }}</b><button v-if="!v.anulada && pos.tienda" type="button" class="rounded-lg border-2 border-slate-300 px-2 py-1 text-sm font-semibold hover:bg-slate-100" @click="abrirNotaDeTiquete(v)">Nota de crédito</button><button type="button" class="flex items-center gap-1 rounded-lg border-2 border-slate-300 px-2 py-1 text-sm font-semibold hover:bg-slate-100" aria-label="Reimprimir" @click="imprimir(v, true)"><Printer class="size-4" /> Reimprimir</button></span>
             </li>
             <li v-if="!ventasFiltradas.length" class="py-3 text-base text-slate-500">{{ busquedaVentas.trim() ? 'Ningún tiquete coincide con la búsqueda.' : 'No hay tiquetes en este día.' }}</li>
@@ -1630,17 +1662,23 @@ watch(
           <EntradaFacturaPanel v-if="!contando && puedeInventario" @imprimir="imprimirComprobanteEntrada" />
           <LibroDiarioPanel v-if="!contando" @imprimir="imprimirLibroDiario" />
           <p v-if="!contando" class="mb-3 rounded-2xl bg-blue-600 p-4 text-lg text-white">Esto es lo que el sistema dice que hay en <b>esta tienda</b>. Si algo no cuadra con lo que ve en el estante, avise a la administración.</p>
-          <p v-else class="mb-3 rounded-2xl bg-blue-600 p-4 text-lg text-white"><b>Conteo:</b> cuente los pares que hay en el estante y escríbalos. Si la cantidad es distinta a la del sistema, el inventario se <b>sube o se baja</b> y queda anotado con su motivo. Deje en blanco lo que no cuente.</p>
+          <p v-else class="mb-3 rounded-2xl bg-blue-600 p-4 text-lg text-white"><b>Conteo:</b> cuente lo que hay en el estante y escríbalos. Si la cantidad es distinta a la del sistema, el inventario se <b>sube o se baja</b> y queda anotado con su motivo. Deje en blanco lo que no cuente.</p>
           <input v-model="invTexto" type="search" placeholder="Busque por código, nombre o color" class="input" />
           <label class="mt-2 flex items-center gap-2 text-base font-semibold text-slate-700"><input v-model="invTodo" type="checkbox" class="size-5" /> Mostrar también lo que no tiene existencias</label>
-          <p class="mt-2 text-sm text-slate-500">{{ invFilas.length }} producto(s) · {{ invPares }} pares en tienda</p>
+          <div v-if="puedeInventario && !contando" class="mt-2 flex flex-wrap items-end gap-2 rounded-xl border-2 border-slate-200 p-2">
+            <label class="flex flex-col text-sm font-semibold text-slate-600">Unidad de venta de lo que se ve ({{ invFilas.length }})
+              <select v-model="unidadMasiva" class="input !min-h-10 !w-auto"><option v-for="u in UNIDADES" :key="u.valor" :value="u.valor">{{ u.etiqueta }}</option></select>
+            </label>
+            <button type="button" class="min-h-10 rounded-xl border-2 border-slate-300 px-3 font-bold text-slate-800 hover:bg-slate-100 disabled:opacity-50" :disabled="cambiandoUnidad || !invFilas.length" @click="ponerUnidad(invFilas, unidadMasiva)">{{ cambiandoUnidad ? 'Cambiando…' : 'Poner esa unidad' }}</button>
+          </div>
+          <p class="mt-2 text-sm text-slate-500">{{ invFilas.length }} producto(s) · {{ invTotales }} en tienda</p>
           <ul class="mt-1 divide-y divide-slate-100">
             <li v-for="v in invFilas" :key="v.varianteId" class="flex items-center justify-between gap-3 py-2.5">
               <span class="min-w-0"><span class="flex items-center gap-2 truncate text-lg font-bold">{{ v.codigo }} · {{ v.color }}<span v-if="v.prueba" class="rounded-full bg-amber-500 px-2 text-xs font-extrabold text-white">PRUEBA</span></span><span class="block truncate text-sm text-slate-500">{{ v.nombre }} · <template v-if="esVendible(v)">{{ formatearColones(v.precio) }}</template><b v-else class="text-amber-600">sin precio de tienda</b></span></span>
-              <span v-if="!contando" class="text-right"><span class="block text-2xl font-extrabold" :class="stockDe(v.varianteId) <= 0 ? 'text-red-600' : stockDe(v.varianteId) <= minimoDe(v.varianteId) ? 'text-amber-600' : 'text-slate-900'">{{ stockDe(v.varianteId) }}</span><span class="block text-xs text-slate-500">{{ minimoDe(v.varianteId) ? `mínimo ${minimoDe(v.varianteId)}` : 'pares' }}</span></span>
+              <span v-if="!contando" class="text-right"><span class="block text-2xl font-extrabold" :class="stockDe(v.varianteId) <= 0 ? 'text-red-600' : stockDe(v.varianteId) <= minimoDe(v.varianteId) ? 'text-amber-600' : 'text-slate-900'">{{ stockDe(v.varianteId) }}</span><select v-if="puedeInventario" :value="unidadDe(v.varianteId)" :disabled="cambiandoUnidad" class="mt-0.5 rounded-lg border border-slate-300 bg-white px-1 py-0.5 text-xs text-slate-600" :aria-label="`Unidad de ${v.codigo} ${v.color}`" @change="cambiarUnaUnidad(v, $event)"><option v-for="u in UNIDADES" :key="u.valor" :value="u.valor">{{ u.valor === unidadDe(v.varianteId) ? nombreUnidad(u.valor, stockDe(v.varianteId)) : u.etiqueta }}</option></select><span v-else class="block text-xs text-slate-500">{{ nombreUnidad(unidadDe(v.varianteId), stockDe(v.varianteId)) }}</span><span v-if="minimoDe(v.varianteId)" class="block text-xs text-slate-500">mínimo {{ minimoDe(v.varianteId) }}</span></span>
               <span v-else class="w-36 shrink-0 text-right">
                 <span class="block text-sm text-slate-500">El sistema dice <b>{{ stockDe(v.varianteId) }}</b></span>
-                <input v-model="conteo[v.varianteId]" type="number" min="0" step="1" inputmode="numeric" placeholder="¿Cuántos hay?" class="input mt-1 !min-h-11 text-right text-xl font-extrabold" :aria-label="`Pares de ${v.codigo} ${v.color}`" />
+                <input v-model="conteo[v.varianteId]" type="number" min="0" step="1" inputmode="numeric" placeholder="¿Cuántos hay?" class="input mt-1 !min-h-11 text-right text-xl font-extrabold" :aria-label="`Cantidad de ${v.codigo} ${v.color}`" />
                 <span v-if="conteo[v.varianteId] !== undefined && conteo[v.varianteId] !== ''" class="block text-sm font-bold" :class="diferenciaConteo(v) < 0 ? 'text-red-600' : diferenciaConteo(v) > 0 ? 'text-green-600' : 'text-slate-500'">{{ diferenciaConteo(v) < 0 ? `Se restan ${-diferenciaConteo(v)}` : diferenciaConteo(v) > 0 ? `Se suman ${diferenciaConteo(v)}` : 'Igual al sistema' }}</span>
               </span>
             </li>

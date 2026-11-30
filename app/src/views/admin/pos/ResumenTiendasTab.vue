@@ -40,7 +40,7 @@ watch([desde, hasta], cargar);
     <div v-else class="tabla-fija rounded-lg border border-slate-200">
       <table class="min-w-full text-sm">
         <thead class="bg-slate-50 text-left text-xs font-semibold text-slate-600">
-          <tr><th class="px-3 py-2">Tienda</th><th class="px-3 py-2 text-right">Tiquetes</th><th class="px-3 py-2 text-right">Pares</th><th class="px-3 py-2 text-right">Ventas</th><th class="px-3 py-2 text-right">Costo</th><th class="px-3 py-2 text-right">Utilidad bruta</th><th class="px-3 py-2 text-right">Margen</th><th class="px-3 py-2 text-right">Rebajado en caja</th></tr>
+          <tr><th class="px-3 py-2">Tienda</th><th class="px-3 py-2 text-right">Tiquetes</th><th class="px-3 py-2 text-right">Unidades</th><th class="px-3 py-2 text-right">Ventas</th><th class="px-3 py-2 text-right">Costo</th><th class="px-3 py-2 text-right">Utilidad bruta</th><th class="px-3 py-2 text-right">Margen</th><th class="px-3 py-2 text-right">Rebajado en caja</th></tr>
         </thead>
         <tbody>
           <tr v-for="f in filas" :key="f.codigo" class="border-t border-slate-100">

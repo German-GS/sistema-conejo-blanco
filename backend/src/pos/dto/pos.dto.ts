@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { MEDIOS_POS } from '../pos-pago.entity.js';
+import { UNIDADES_VENTA } from '../../catalogo/unidades-venta.js';
 import { LISTAS_PRECIO } from '../precios-pos.js';
 import { TipoIdentificacion } from '../../common/enums/tipo-identificacion.enum.js';
 import { CrearProveedorDto } from '../../proveedores/dto/proveedor.dto.js';
@@ -509,6 +510,21 @@ export class CorregirFormaPagoDto {
   @ValidateNested({ each: true })
   @Type(() => CambioPagoDto)
   pagos: CambioPagoDto[];
+}
+
+// Cambiar la unidad de venta de varios productos a la vez desde la caja (solo con el permiso de inventario).
+export class CambiarUnidadesDto {
+  @IsUUID()
+  ubicacionId: string;
+
+  @IsIn([...UNIDADES_VENTA], { message: 'La unidad de venta debe ser par, pieza, juego, paquete o docena.' })
+  unidad: string;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(300)
+  @IsUUID('all', { each: true })
+  varianteIds: string[];
 }
 
 export class AnularPosVentaDto {

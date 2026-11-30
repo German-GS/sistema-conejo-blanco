@@ -286,7 +286,8 @@ export class EntradasFacturaService {
       `SELECT l.entrada_id AS "entradaId", l.variante_id AS "varianteId", l.codigo, l.color, p.nombre, l.cantidad::int AS pares,
               l.existencia_antes AS "existenciaAntes", l.costo::float8 AS costo, l.costo_antes::float8 AS "costoAntes", l.costo_despues::float8 AS "costoDespues",
               l.precio_1::float8 AS precio1, l.precio_2::float8 AS precio2, l.precio_3::float8 AS precio3,
-              l.precio_1_antes::float8 AS "precio1Antes", l.precio_2_antes::float8 AS "precio2Antes", l.precio_3_antes::float8 AS "precio3Antes"
+              l.precio_1_antes::float8 AS "precio1Antes", l.precio_2_antes::float8 AS "precio2Antes", l.precio_3_antes::float8 AS "precio3Antes",
+              COALESCE(v.unidad_venta, 'par') AS unidad
        FROM entrada_factura_tienda_lineas l
        LEFT JOIN variantes_producto v ON v.id = l.variante_id LEFT JOIN productos p ON p.id = v.producto_id
        WHERE l.entrada_id = ANY($1::uuid[]) ORDER BY l.codigo, l.color`,

@@ -4,6 +4,7 @@ import Cargando from '../../../components/Cargando.vue';
 import { api, ApiError } from '../../../lib/api.js';
 import { descargarCsv } from '../../../lib/csv.js';
 import { fechaHoyISO, formatearColones, formatearFechaHora } from '../../../lib/format.js';
+import { textoCantidad, textoTotales } from '../../../lib/unidades.js';
 
 // Historial de las facturas de compra que se registraron en las cajas: qué llegó, a qué costo y qué precios se aplicaron.
 defineProps({ ubicaciones: { type: Array, default: () => [] } });
@@ -49,8 +50,8 @@ watch(texto, () => {
 });
 onBeforeUnmount(() => clearTimeout(temporizador));
 
-const paresDe = (e) => e.lineas.reduce((a, l) => a + l.pares, 0);
-const totalPares = computed(() => filas.value.reduce((a, e) => a + paresDe(e), 0));
+const textoDe = (e) => textoTotales(e.lineas.map((l) => ({ unidad: l.unidad, cantidad: l.pares })));
+const totalTexto = computed(() => textoTotales(filas.value.flatMap((e) => e.lineas.map((l) => ({ unidad: l.unidad, cantidad: l.pares })))));
 const totalMonto = computed(() => filas.value.reduce((a, e) => a + e.monto, 0));
 const etiqueta = (l) => `${l.codigo}${l.color && l.color !== 'Único' ? ` ${l.color}` : ''}`;
 const dinero = (v) => (v === null || v === undefined ? '—' : formatearColones(v));
@@ -89,7 +90,8 @@ function exportar() {
     ['Registró', ({ e }) => e.usuario ?? ''],
     ['Producto', ({ l }) => etiqueta(l)],
     ['Descripción', ({ l }) => l.nombre ?? ''],
-    ['Pares', ({ l }) => l.pares],
+    ['Cantidad', ({ l }) => l.pares],
+    ['Unidad', ({ l }) => l.unidad ?? 'par'],
     ['Existencia antes', ({ l }) => l.existenciaAntes],
     ['Costo de la factura', ({ l }) => l.costo],
     ['Costo tienda antes', ({ l }) => l.costoAntes],
@@ -121,7 +123,7 @@ function exportar() {
     <Cargando v-if="cargando" texto="Cargando…" compacto />
     <p v-else-if="!filas.length" class="text-sm text-slate-500">No hay facturas registradas con esos filtros.</p>
     <template v-else>
-      <p class="text-sm text-slate-600">{{ filas.length }} factura(s) · {{ totalPares }} pares · {{ formatearColones(totalMonto) }}<span v-if="filas.length >= 300"> · se muestran las 300 más recientes: acote las fechas para ver el resto</span></p>
+      <p class="text-sm text-slate-600">{{ filas.length }} factura(s) · {{ totalTexto }} · {{ formatearColones(totalMonto) }}<span v-if="filas.length >= 300"> · se muestran las 300 más recientes: acote las fechas para ver el resto</span></p>
       <div class="flex flex-col gap-2">
         <div v-for="e in filas" :key="e.id" class="rounded-lg border border-slate-200 bg-white">
           <button type="button" class="flex w-full flex-wrap items-center justify-between gap-2 px-3 py-2 text-left hover:bg-slate-50" @click="alternar(e.id)">
@@ -130,19 +132,19 @@ function exportar() {
               <span v-if="e.prueba" class="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-bold text-amber-800">Prueba</span>
               <span class="block text-xs text-slate-500">{{ e.tienda }} · registrada {{ formatearFechaHora(e.creadoEn) }} por {{ e.usuario ?? '—' }} · fecha de la factura {{ e.fecha }}</span>
             </span>
-            <span class="text-right text-sm font-semibold tabular-nums">{{ paresDe(e) }} pares · {{ formatearColones(e.monto) }} sin IVA<span class="ml-2 text-xs text-blue-700">{{ abiertas.has(e.id) ? 'Ocultar' : 'Ver productos' }}</span></span>
+            <span class="text-right text-sm font-semibold tabular-nums">{{ textoDe(e) }} · {{ formatearColones(e.monto) }} sin IVA<span class="ml-2 text-xs text-blue-700">{{ abiertas.has(e.id) ? 'Ocultar' : 'Ver productos' }}</span></span>
           </button>
           <div v-if="abiertas.has(e.id)" class="border-t border-slate-100 px-3 py-2">
             <p v-if="e.nota" class="mb-2 text-sm text-slate-600">Nota: {{ e.nota }}</p>
             <div class="tabla-fija rounded-lg border border-slate-200">
               <table class="min-w-full text-sm">
                 <thead class="bg-slate-50 text-left text-xs font-semibold text-slate-600">
-                  <tr><th class="px-3 py-2">Producto</th><th class="px-3 py-2 text-right">Pares</th><th class="px-3 py-2 text-right">Existencia antes</th><th class="px-3 py-2 text-right">Costo factura</th><th class="px-3 py-2">Costo de la tienda</th><th class="px-3 py-2">Precios cambiados</th></tr>
+                  <tr><th class="px-3 py-2">Producto</th><th class="px-3 py-2 text-right">Cantidad</th><th class="px-3 py-2 text-right">Existencia antes</th><th class="px-3 py-2 text-right">Costo factura</th><th class="px-3 py-2">Costo de la tienda</th><th class="px-3 py-2">Precios cambiados</th></tr>
                 </thead>
                 <tbody>
                   <tr v-for="l in e.lineas" :key="l.varianteId" class="border-t border-slate-100 align-top">
                     <td class="px-3 py-2 font-semibold">{{ etiqueta(l) }}<span class="block text-xs font-normal text-slate-500">{{ l.nombre }}</span></td>
-                    <td class="px-3 py-2 text-right font-semibold tabular-nums">{{ l.pares }}</td>
+                    <td class="px-3 py-2 text-right font-semibold tabular-nums">{{ textoCantidad(l.pares, l.unidad) }}</td>
                     <td class="px-3 py-2 text-right tabular-nums">{{ l.existenciaAntes ?? '—' }}</td>
                     <td class="px-3 py-2 text-right tabular-nums">{{ dinero(l.costo) }}</td>
                     <td class="px-3 py-2 tabular-nums">{{ cambio(l.costoAntes, l.costoDespues) ?? 'Sin cambio' }}</td>
