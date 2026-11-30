@@ -31,6 +31,8 @@ const TIPOS = {
   entrada_factura: ['Entrada por factura de compra', 'normal'],
   tiquete_copia_comercio: ['Copia del comercio (tarjeta)', 'normal'],
   unidad_venta: ['Unidad de venta cambiada', 'normal'],
+  internet_caido: ['Se cortó la conexión', 'atencion'],
+  caja_detenida: ['La caja dejó de responder', 'atencion'],
   impresion_info: ['Impresión (diagnóstico)', 'normal'],
   sesion_vencida: ['Sesión vencida', 'normal'],
   sesion_confirmada: ['Contraseña confirmada', 'normal'],
@@ -70,7 +72,7 @@ async function cargar() {
     if (tipo.value) q.set('tipo', tipo.value);
     if (origen.value) q.set('origen', origen.value);
     if (texto.value.trim()) q.set('texto', texto.value.trim());
-    filas.value = await api.get(`/pos/actividad?${q}`);
+    filas.value = (await api.get(`/pos/actividad?${q}`)).filter((f) => f.tipo !== 'red_resumen');
     error.value = '';
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : 'No se pudo leer la actividad.';
@@ -128,7 +130,7 @@ function exportar() {
           <span class="min-w-0 flex-1">
             <span class="mr-1 rounded px-1.5 py-0.5 text-xs font-bold" :class="gravedad(f.tipo) === 'error' ? 'bg-red-100 text-red-700' : gravedad(f.tipo) === 'atencion' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-700'">{{ etiqueta(f.tipo) }}</span>
             <span class="text-slate-800">{{ f.detalle }}</span>
-            <span class="block text-xs text-slate-500">{{ f.usuario || 'Sistema' }} · {{ f.origen === 'panel' ? 'desde el panel' : 'en la caja' }}<span v-if="f.sinConexion || llegoTarde(f)" class="ml-1 rounded-full bg-indigo-100 px-1.5 font-semibold text-indigo-700">sin internet · llegó {{ hora(f.recibidoEn) }}</span></span>
+            <span class="block text-xs text-slate-500">{{ f.usuario || 'Sistema' }} · {{ f.origen === 'panel' ? 'desde el panel' : 'en la caja' }}<span v-if="f.sinConexion || llegoTarde(f)" class="ml-1 rounded-full bg-indigo-100 px-1.5 font-semibold text-indigo-700">{{ f.sinConexion ? 'sin internet' : 'llegó tarde' }} · llegó {{ hora(f.recibidoEn) }}</span></span>
           </span>
         </li>
         <li v-if="!filas.length && !cargando" class="py-3 text-slate-500">No hay actividad en este rango.</li>

@@ -127,6 +127,8 @@ async function exportarCsv() {
       ['Total del tiquete (solo en su primera línea)', (f) => (primera.has(f.tiquete) ? '' : (primera.add(f.tiquete), f.totalTiquete))],
       ['Formas de pago', (f) => (f.medios ?? '').split(', ').map((m) => MEDIO[m] ?? m).join(' + ')],
       ['Cobrado sin internet', (f) => !!f.sinConexion],
+      ['Llegó tarde (más de 2 min)', (f) => !!f.tardia],
+      ['Demora en llegar (seg)', (f) => f.demoraSeg ?? 0],
     ];
     descargarCsv(`ventas-tienda-${desde.value || 'inicio'}-a-${hasta.value || 'hoy'}`, columnas, filas);
     error.value = '';
@@ -187,7 +189,7 @@ async function anular() {
         <div class="card"><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Tiquetes</p><p class="mt-1 text-xl font-bold text-slate-900">{{ resumen.kpis.tiquetes }}</p><p class="mt-1 text-xs text-slate-500">{{ resumen.kpis.pares }} unidades</p></div>
         <div class="card"><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Tiquete promedio</p><p class="mt-1 text-xl font-bold text-slate-900">{{ crc(resumen.kpis.ticketPromedio) }}</p></div>
         <div class="card"><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Anulados</p><p class="mt-1 text-xl font-bold text-slate-900">{{ resumen.kpis.anuladas }}</p></div>
-        <div class="card"><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Cobrados sin internet</p><p class="mt-1 text-xl font-bold text-slate-900">{{ resumen.kpis.sinConexion }}</p></div>
+        <div class="card"><p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Llegaron tarde</p><p class="mt-1 text-xl font-bold text-slate-900">{{ resumen.kpis.tardias ?? resumen.kpis.sinConexion }}</p><p class="mt-1 text-xs text-slate-500">más de 2 min en llegar{{ resumen.kpis.sinConexion ? ` · ${resumen.kpis.sinConexion} marcadas sin internet` : '' }}</p></div>
       </div>
       <div class="grid grid-cols-1 gap-3 xl:grid-cols-2">
         <div class="card"><p class="mb-1 text-sm font-semibold text-slate-900">Venta por día</p><BarrasPeriodo :periodos="periodos" :nombres="['Ventas']" :formato="crc" /></div>
@@ -205,7 +207,7 @@ async function anular() {
           <tr v-for="v in ventas" :key="v.id" class="cursor-pointer border-b border-slate-100 hover:bg-slate-50" :class="v.estado === 'anulada' ? 'opacity-60' : ''" @click="ver(v)">
             <td class="py-1 pr-2 font-mono text-xs">{{ v.numeroTexto }}<span v-if="v.prueba" class="ml-1 rounded-full bg-amber-500 px-1.5 text-[10px] font-extrabold text-white">PRUEBA</span></td><td class="py-1 pr-2">{{ v.fecha }}</td><td class="py-1 pr-2">{{ v.cajero }}<span v-if="v.cliente" class="block text-xs text-slate-500">{{ v.cliente }}</span></td><td class="py-1 pr-2 text-xs">{{ (v.medios ?? '').split(', ').map((m) => MEDIO[m] ?? m).join(', ') }}</td>
             <td class="py-1 pr-2 text-right">{{ v.pares }}</td><td class="py-1 pr-2 text-right font-semibold tabular-nums">{{ crc(v.total) }}</td>
-            <td class="py-1 text-xs"><span :class="v.estado === 'anulada' ? 'font-semibold text-red-600' : 'text-green-600'">{{ v.estado === 'anulada' ? 'Anulado' : 'Vigente' }}</span><span v-if="v.sinConexion" class="ml-1 text-slate-500">· sin internet</span><span v-if="v.alerta" class="ml-1 font-semibold text-amber-600" :title="v.alerta">· revisar precio</span></td>
+            <td class="py-1 text-xs"><span :class="v.estado === 'anulada' ? 'font-semibold text-red-600' : 'text-green-600'">{{ v.estado === 'anulada' ? 'Anulado' : 'Vigente' }}</span><span v-if="v.sinConexion" class="ml-1 text-slate-500">· sin internet</span><span v-else-if="v.tardia" class="ml-1 text-slate-500" :title="`Se cobró y llegó al sistema ${Math.round((v.demoraSeg ?? 0) / 60)} min después`">· llegó tarde ({{ (v.demoraSeg ?? 0) >= 3600 ? `${Math.round(v.demoraSeg / 3600)} h` : `${Math.max(2, Math.round((v.demoraSeg ?? 0) / 60))} min` }})</span><span v-if="v.alerta" class="ml-1 font-semibold text-amber-600" :title="v.alerta">· revisar precio</span></td>
           </tr>
           <tr v-if="!ventas.length"><td colspan="7" class="py-3 text-slate-500">No hay tiquetes en este rango.</td></tr>
         </tbody>

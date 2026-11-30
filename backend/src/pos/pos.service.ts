@@ -774,7 +774,7 @@ export class PosService {
     const pruebas = Boolean(f.pruebas) || (await this.obtenerConfig()).modoPrueba;
     const filas: Array<Record<string, unknown>> = await this.dataSource.query(
       `SELECT v.id, v.numero, u.codigo AS "tiendaCodigo", u.nombre AS tienda, to_char(v.fecha AT TIME ZONE '${ZONA}', 'YYYY-MM-DD HH24:MI') AS fecha,
-              us.nombre AS cajero, v.cliente_nombre AS cliente, v.total::float8 AS total, v.estado, v.creada_sin_conexion AS "sinConexion", v.alerta, v.es_prueba AS prueba,
+              us.nombre AS cajero, v.cliente_nombre AS cliente, v.total::float8 AS total, v.estado, v.creada_sin_conexion AS "sinConexion", (v.creada_sin_conexion OR (v.recibida_en AT TIME ZONE 'UTC' - v.fecha) > interval '2 minutes') AS tardia, GREATEST(round(extract(epoch FROM (v.recibida_en AT TIME ZONE 'UTC' - v.fecha)))::int, 0) AS "demoraSeg", v.alerta, v.es_prueba AS prueba,
               (SELECT string_agg(DISTINCT p.medio, ', ' ORDER BY p.medio) FROM pos_pagos p WHERE p.venta_id = v.id) AS medios,
               (SELECT COALESCE(SUM(l.cantidad), 0)::int FROM pos_venta_lineas l WHERE l.venta_id = v.id) AS pares
        FROM pos_ventas v JOIN ubicaciones u ON u.id = v.ubicacion_id JOIN usuarios us ON us.id = v.cajero_id
@@ -838,7 +838,7 @@ export class PosService {
     const pruebas = Boolean(f.pruebas) || (await this.obtenerConfig()).modoPrueba;
     const filas: Array<Record<string, unknown>> = await this.dataSource.query(
       `SELECT u.codigo AS "tiendaCodigo", v.numero, to_char(v.fecha AT TIME ZONE '${ZONA}', 'YYYY-MM-DD') AS fecha, to_char(v.fecha AT TIME ZONE '${ZONA}', 'HH24:MI') AS hora,
-              u.nombre AS tienda, us.nombre AS cajero, v.estado, v.es_prueba AS prueba, v.creada_sin_conexion AS "sinConexion",
+              u.nombre AS tienda, us.nombre AS cajero, v.estado, v.es_prueba AS prueba, v.creada_sin_conexion AS "sinConexion", (v.creada_sin_conexion OR (v.recibida_en AT TIME ZONE 'UTC' - v.fecha) > interval '2 minutes') AS tardia, GREATEST(round(extract(epoch FROM (v.recibida_en AT TIME ZONE 'UTC' - v.fecha)))::int, 0) AS "demoraSeg",
               p.codigo, p.nombre AS producto, va.color, l.cantidad::int AS cantidad, l.precio_unitario::float8 AS precio, l.subtotal::float8 AS subtotal, v.total::float8 AS "totalTiquete",
               l.lista, v.cliente_nombre AS cliente, v.cliente_cedula AS "clienteCedula",
               (SELECT string_agg(DISTINCT pg.medio, ', ' ORDER BY pg.medio) FROM pos_pagos pg WHERE pg.venta_id = v.id) AS medios
@@ -892,10 +892,10 @@ export class PosService {
       this.dataSource.query(`SELECT u.nombre AS etiqueta, SUM(v.total)::float8 AS monto, COUNT(*)::int AS tiquetes FROM pos_ventas v JOIN ubicaciones u ON u.id = v.ubicacion_id WHERE ${donde} GROUP BY 1 ORDER BY 2 DESC`, p),
       this.dataSource.query(`SELECT l.codigo || ' ' || l.color AS etiqueta, SUM(l.cantidad)::int AS pares, SUM(l.subtotal)::float8 AS monto FROM pos_venta_lineas l JOIN pos_ventas v ON v.id = l.venta_id WHERE ${donde} GROUP BY 1 ORDER BY 3 DESC LIMIT 10`, p),
       this.dataSource.query(`SELECT COUNT(*)::int AS n FROM pos_ventas v WHERE v.estado = 'anulada' AND ($4::boolean OR NOT v.es_prueba) AND ($1::text IS NULL OR to_char(v.fecha AT TIME ZONE '${ZONA}', 'YYYY-MM-DD') >= $1) AND ($2::text IS NULL OR to_char(v.fecha AT TIME ZONE '${ZONA}', 'YYYY-MM-DD') <= $2) AND ($3::uuid IS NULL OR v.ubicacion_id = $3::uuid)`, p),
-      this.dataSource.query(`SELECT COUNT(*)::int AS n FROM pos_ventas v WHERE v.creada_sin_conexion AND ${donde}`, p),
+      this.dataSource.query(`SELECT COUNT(*) FILTER (WHERE v.creada_sin_conexion)::int AS n, COUNT(*) FILTER (WHERE (v.creada_sin_conexion OR (v.recibida_en AT TIME ZONE 'UTC' - v.fecha) > interval '2 minutes'))::int AS tardias FROM pos_ventas v WHERE ${donde}`, p),
     ]);
     return {
-      kpis: { total: redondear(Number(k.total)), tiquetes: Number(k.tiquetes), pares: Number(k.pares), ticketPromedio: k.tiquetes > 0 ? redondear(Number(k.total) / Number(k.tiquetes)) : 0, anuladas: Number(anuladas.n), sinConexion: Number(pendientes[0].n) },
+      kpis: { total: redondear(Number(k.total)), tiquetes: Number(k.tiquetes), pares: Number(k.pares), ticketPromedio: k.tiquetes > 0 ? redondear(Number(k.total) / Number(k.tiquetes)) : 0, anuladas: Number(anuladas.n), sinConexion: Number(pendientes[0].n), tardias: Number(pendientes[0].tardias) },
       porMedio,
       porDia,
       porTienda,

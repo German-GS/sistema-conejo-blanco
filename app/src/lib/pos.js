@@ -1,5 +1,6 @@
 import { computed, reactive, watch } from 'vue';
-import { api, ApiError, getToken } from './api.js';
+import { api, API_URL, ApiError, getToken } from './api.js';
+import { CADA_MS as CADA_SONDEO_MS, TIEMPO_MAXIMO_MS, crearMonitorRed } from './monitorRed.js';
 import { dbAll, dbDelete, dbGet, dbPut } from './posDb.js';
 import { descargarRespaldo, hacerCuantoDesdeRespaldo, restaurarRespaldo } from './respaldo.js';
 import { actividadPorEnviar, quitarActividad, registrarActividad } from './actividad.js';
@@ -186,11 +187,15 @@ export async function iniciarPos() {
   }
   window.addEventListener('online', alVolverInternet);
   window.addEventListener('offline', alPerderInternet);
+  window.addEventListener('pagehide', alCerrarPagina);
   temporizadores = [
     setInterval(() => void sincronizar(), CADA_SYNC_MS),
     setInterval(() => void descargarCatalogo(), CADA_CATALOGO_MS),
     setInterval(() => void bajarVentasDelDia(), 2 * 60_000),
+    setInterval(() => void monitorRed.tick(), CADA_SONDEO_MS),
   ];
+  monitorRed.arrancar();
+  void monitorRed.tick();
   if (pos.tienda) {
     void descargarCatalogo();
     void sincronizar();
@@ -224,17 +229,65 @@ export async function restaurar(texto) {
 }
 
 export function detenerPos() {
+  monitorRed.detener();
   window.removeEventListener('online', alVolverInternet);
   window.removeEventListener('offline', alPerderInternet);
+  window.removeEventListener('pagehide', alCerrarPagina);
   temporizadores.forEach(clearInterval);
   temporizadores = [];
   iniciado = false;
   pos.listo = false;
 }
 
+// ---- Vigilancia de la conexión: sondea al servidor cada pocos segundos y anota las caídas, los cuelgues y un resumen por hora (ver monitorRed.js).
+async function sondeoConTiempo(url, opciones = {}) {
+  const ctl = new AbortController();
+  const inicio = performance.now();
+  const corte = setTimeout(() => ctl.abort(), TIEMPO_MAXIMO_MS);
+  try {
+    const r = await fetch(url, { cache: 'no-store', signal: ctl.signal, ...opciones });
+    return { ok: r.ok, ms: Math.round(performance.now() - inicio) };
+  } catch {
+    return { ok: false, ms: Math.round(performance.now() - inicio) };
+  } finally {
+    clearTimeout(corte);
+  }
+}
+const monitorRed = crearMonitorRed({
+  sondear: (n) => sondeoConTiempo(`${API_URL}/latido?n=${n}`),
+  // Segunda dirección: las pantallas de la propia caja (otro servidor). Si responde y /latido no, el culpable es nuestro servidor, no el internet.
+  comprobarInternet: async () => (await sondeoConTiempo(`${import.meta.env.BASE_URL}index.html?r=${Date.now()}`, { method: 'HEAD' })).ok,
+  registrar: (tipo, detalle) => void registrarActividad(tipo, detalle),
+  fijarEnLinea: (v) => {
+    const eraSin = !pos.enLinea;
+    pos.enLinea = v;
+    if (v && eraSin) void sincronizar().then(() => descargarCatalogo());
+  },
+  leerLatido: () => {
+    try {
+      return Number(localStorage.getItem('cb-latido')) || null;
+    } catch {
+      return null;
+    }
+  },
+  guardarLatido: (t) => {
+    try {
+      if (t === null) localStorage.removeItem('cb-latido');
+      else localStorage.setItem('cb-latido', String(t));
+    } catch {
+      /* sin almacenamiento no se guarda el latido */
+    }
+  },
+  estaOculta: () => typeof document !== 'undefined' && document.hidden,
+});
+
 function alVolverInternet() {
   pos.enLinea = true;
   void sincronizar().then(() => descargarCatalogo());
+}
+// Al cerrar o recargar la página se guarda el resumen de la hora en curso (lo que alcance a guardarse).
+function alCerrarPagina() {
+  monitorRed.cerrarHora();
 }
 function alPerderInternet() {
   pos.enLinea = false;

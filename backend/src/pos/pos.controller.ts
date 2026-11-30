@@ -18,6 +18,7 @@ import { EntradasFacturaService } from './entradas-factura.service.js';
 import { AnalisisTiendaService } from './analisis-tienda.service.js';
 import { ImpresionTiendaService } from './impresion-tienda.service.js';
 import { UnidadesVentaService } from './unidades-venta.service.js';
+import { ConexionTiendaService } from './conexion-tienda.service.js';
 import { Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { CambiarUnidadesDto, CorregirFormaPagoDto, CrearNotaCreditoPosDto, RegistrarClientePosDto, RegistrarProveedorPosDto, ActualizarPerfilTiendaDto, ActualizarPosConfigDto, AnularPosVentaDto, EstadoOrdenDto, NotaOrdenDto, RecibirTiendaDto, RevisarOrdenDto, SincronizarPosDto, SubirFotoEntradaDto } from './dto/pos.dto.js';
@@ -36,6 +37,7 @@ export class PosController {
     private readonly analisisTienda: AnalisisTiendaService,
     private readonly impresionTienda: ImpresionTiendaService,
     private readonly unidadesVenta: UnidadesVentaService,
+    private readonly conexionTienda: ConexionTiendaService,
   ) {}
 
   // ---- Terminal de la tienda (cajero, gerencia y administrador del sistema)
@@ -196,6 +198,14 @@ export class PosController {
   @RequirePermissions(Permiso.POS_VER)
   analisis(@Query() q: Record<string, string>) {
     return this.analisisTienda.analisis({ desde: q.desde, hasta: q.hasta, ubicacionId: q.ubicacionId, producto: q.producto, lista: q.lista, agrupar: q.agrupar });
+  }
+
+  // Vigilancia de la conexión de las cajas: caídas, cuelgues y sondeos perdidos, con lo que la caja mide y anota.
+  @Get('conexion')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions(Permiso.POS_VER)
+  conexion(@Query() q: Record<string, string>) {
+    return this.conexionTienda.resumen({ desde: q.desde, hasta: q.hasta, ubicacionId: q.ubicacionId });
   }
 
   // Vigilancia de la impresión de tiquetes: reimpresiones, casos repetidos y lo que dice el navegador de cada caja.
