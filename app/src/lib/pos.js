@@ -699,6 +699,26 @@ export async function cambiarUnidades(varianteIds, unidad) {
   return r;
 }
 
+// Crea un producto nuevo desde la caja (al registrar una factura de mercadería que aún no está en el sistema). Necesita internet.
+// Queda exclusivo de esta tienda, con su unidad y su precio de venta; las existencias y el costo entran con la misma entrada por factura.
+// Se agrega al catálogo de la terminal al instante (con existencia 0) para poder usarlo en la factura; el catálogo completo se refresca solo.
+export async function crearProductoCaja(datos) {
+  if (!pos.tienda) throw new Error('Esta terminal no tiene tienda asignada.');
+  if (!navigator.onLine || !pos.enLinea) throw new Error('Para crear un producto necesita internet. Espere a que vuelva la conexión.');
+  const r = await api.post('/pos/productos-nuevos', { ubicacionId: pos.tienda.id, ...datos });
+  const nuevo = {
+    varianteId: r.varianteId, productoId: r.productoId, codigo: r.codigo, nombre: datos.nombre.trim().replace(/\s+/g, ' '), color: r.color,
+    precio: Number(datos.precio), precio2: null, precio3: null, aplicaPromo: false, aplicaMayorista: false, unidad: datos.unidad, codigoBarras: r.codigo,
+    descripcion: null, foto: null, prueba: false, exclusivo: true, rebajoMaxPct: 0, piso: 0, stock: 0, minimo: 0, bodega: 0,
+  };
+  if (pos.catalogo) {
+    pos.catalogo.variantes = [...(pos.catalogo.variantes ?? []).filter((v) => v.varianteId !== nuevo.varianteId), nuevo].sort((a, b) => a.codigo.localeCompare(b.codigo) || a.color.localeCompare(b.color));
+    pos.stockServidor = { ...pos.stockServidor, [nuevo.varianteId]: { stock: 0, minimo: 0 } };
+    await dbPut('kv', JSON.parse(JSON.stringify(pos.catalogo)), 'catalogo');
+  }
+  return nuevo;
+}
+
 // Registra un cliente desde la caja (necesita internet) y lo deja en la lista de la terminal al instante.
 export async function registrarClienteCaja(datos) {
   if (!navigator.onLine || !pos.enLinea) throw new Error('Para registrar un cliente necesita internet. Espere a que vuelva la conexión.');

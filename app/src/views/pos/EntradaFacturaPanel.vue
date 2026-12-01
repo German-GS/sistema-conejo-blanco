@@ -1,9 +1,9 @@
 <script setup>
 import { computed, onMounted, ref, toRef } from 'vue';
-import { unidadDe, borradorDeEntrada, buscar, hayBorradorEntrada, totalFacturaCuadra, entradasPorEnviar, entradasRechazadas, fotoDeEntrada, fotosPorSubir, guardarEntradaFactura, listarEntradas, pos, reducirFoto, reintentarEntradas, stockDe } from '../../lib/pos.js';
+import { crearProductoCaja, unidadDe, borradorDeEntrada, buscar, hayBorradorEntrada, totalFacturaCuadra, entradasPorEnviar, entradasRechazadas, fotoDeEntrada, fotosPorSubir, guardarEntradaFactura, listarEntradas, pos, reducirFoto, reintentarEntradas, stockDe } from '../../lib/pos.js';
 import { formatearColones } from '../../lib/format.js';
 import { confirmar } from '../../lib/confirmar.js';
-import { nombreUnidad, textoTotales } from '../../lib/unidades.js';
+import { nombreUnidad, textoTotales, UNIDADES } from '../../lib/unidades.js';
 import { useAuthStore } from '../../stores/auth.js';
 
 // Entrada de mercadería por factura de compra. Solo sube el inventario de la tienda: no genera asientos, pagos ni cambios al cierre de caja.
@@ -60,6 +60,30 @@ const diferencia = computed(() => Math.round((sumaProductos.value - totalFactura
 const cuadra = computed(() => totalFactura.value > 0 && lineas.value.length > 0 && sinCosto.value === 0 && totalFacturaCuadra(sumaProductos.value, totalFactura.value, pares.value));
 const subtotalDe = (l) => Math.round((Math.round(Number(l.cantidad)) || 0) * (Number(l.costo) || 0) * 100) / 100;
 const etiqueta = (v) => `${v.codigo}${v.color && v.color !== 'Único' ? ` ${v.color}` : ''}`;
+
+// Producto nuevo: la mercadería de la factura que todavía no está en el sistema se crea aquí mismo (exclusivo de esta tienda).
+const nuevo = ref(null); // { codigo, nombre, color, unidad, precio, guardando, error }
+function abrirNuevo() {
+  nuevo.value = { codigo: texto.value.trim().slice(0, 30), nombre: '', color: 'Único', unidad: 'par', precio: '', guardando: false, error: '' };
+}
+async function crearNuevo() {
+  const n = nuevo.value;
+  n.error = '';
+  if (!n.codigo.trim()) return (n.error = 'Escriba el código del producto.');
+  if (n.nombre.trim().length < 3) return (n.error = 'Escriba el nombre del producto (al menos 3 letras).');
+  if (!(Number(n.precio) > 0)) return (n.error = 'Escriba el precio de venta al detalle (precio 1).');
+  n.guardando = true;
+  try {
+    const referencia = [form.proveedor.trim(), form.numeroFactura.trim()].filter(Boolean).join(' · factura ');
+    const v = await crearProductoCaja({ codigo: n.codigo.trim(), nombre: n.nombre.trim(), color: n.color.trim() || 'Único', unidad: n.unidad, precio: Number(n.precio), referencia: referencia || undefined });
+    nuevo.value = null;
+    agregar(v);
+  } catch (err) {
+    n.error = err instanceof Error ? err.message : 'No se pudo crear el producto.';
+  } finally {
+    if (nuevo.value) nuevo.value.guardando = false;
+  }
+}
 
 function agregar(v) {
   const ya = lineas.value.find((l) => l.varianteId === v.varianteId);
@@ -244,6 +268,38 @@ onMounted(() => {
             <span class="font-bold">{{ etiqueta(v) }}</span>
             <span class="ml-2 truncate text-sm text-slate-500">{{ v.nombre }}</span>
           </button>
+        </div>
+        <button v-if="texto.trim().length >= 2 && !nuevo" type="button" class="mt-2 w-full rounded-xl border-2 border-dashed border-blue-400 px-3 py-2 text-left text-sm font-bold text-blue-700 hover:bg-blue-50" @click="abrirNuevo">
+          {{ resultados.length ? '¿No es ninguno de esos?' : 'No hay productos con ese texto.' }} Crear «{{ texto.trim() }}» como producto nuevo
+        </button>
+        <div v-if="nuevo" class="mt-2 space-y-2 rounded-xl border-2 border-blue-300 bg-blue-50 p-3">
+          <p class="font-bold text-blue-900">Producto nuevo</p>
+          <p class="text-xs text-blue-900">Se crea solo para esta tienda. El costo y la cantidad los anota abajo, como en cualquier producto de la factura.</p>
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <label class="flex flex-col text-xs font-semibold text-slate-600">Código
+              <input v-model="nuevo.codigo" type="text" maxlength="30" class="input !min-h-10" />
+            </label>
+            <label class="flex flex-col text-xs font-semibold text-slate-600">Color (si no tiene, deje «Único»)
+              <input v-model="nuevo.color" type="text" maxlength="60" class="input !min-h-10" />
+            </label>
+          </div>
+          <label class="flex flex-col text-xs font-semibold text-slate-600">Nombre del producto
+            <input v-model="nuevo.nombre" type="text" maxlength="160" placeholder="Por ejemplo: pijama de niño" class="input !min-h-10" />
+          </label>
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <label class="flex flex-col text-xs font-semibold text-slate-600">Se vende por
+              <select v-model="nuevo.unidad" class="input !min-h-10"><option v-for="u in UNIDADES" :key="u.valor" :value="u.valor">{{ u.etiqueta }}</option></select>
+            </label>
+            <label class="flex flex-col text-xs font-semibold text-slate-600">Precio de venta al detalle ₡ (precio 1)
+              <input v-model="nuevo.precio" type="number" min="1" step="1" inputmode="decimal" class="input !min-h-10" />
+            </label>
+          </div>
+          <p v-if="nuevo.error" class="rounded-lg bg-red-100 px-3 py-2 text-sm font-semibold text-red-700">{{ nuevo.error }}</p>
+          <p v-if="!pos.enLinea" class="text-xs font-semibold text-amber-700">Sin internet no se pueden crear productos.</p>
+          <div class="flex gap-2">
+            <button type="button" class="min-h-10 flex-1 rounded-lg border-2 border-slate-300 bg-white px-3 text-sm font-bold text-slate-800" @click="nuevo = null">Cancelar</button>
+            <button type="button" class="min-h-10 flex-1 rounded-lg bg-blue-600 px-3 text-sm font-bold text-white disabled:bg-slate-300" :disabled="nuevo.guardando || !pos.enLinea" @click="crearNuevo">{{ nuevo.guardando ? 'Creando…' : 'Crear y agregar a la factura' }}</button>
+          </div>
         </div>
       </div>
 

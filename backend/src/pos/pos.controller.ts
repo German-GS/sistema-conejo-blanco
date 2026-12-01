@@ -18,10 +18,11 @@ import { EntradasFacturaService } from './entradas-factura.service.js';
 import { AnalisisTiendaService } from './analisis-tienda.service.js';
 import { ImpresionTiendaService } from './impresion-tienda.service.js';
 import { UnidadesVentaService } from './unidades-venta.service.js';
+import { ProductosTiendaService } from './productos-tienda.service.js';
 import { ConexionTiendaService } from './conexion-tienda.service.js';
 import { Req } from '@nestjs/common';
 import type { Request } from 'express';
-import { CambiarUnidadesDto, CorregirFormaPagoDto, CrearNotaCreditoPosDto, RegistrarClientePosDto, RegistrarProveedorPosDto, ActualizarPerfilTiendaDto, ActualizarPosConfigDto, AnularPosVentaDto, EstadoOrdenDto, NotaOrdenDto, RecibirTiendaDto, RevisarOrdenDto, SincronizarPosDto, SubirFotoEntradaDto } from './dto/pos.dto.js';
+import { CambiarUnidadesDto, CrearProductoTiendaDto, CorregirFormaPagoDto, CrearNotaCreditoPosDto, RegistrarClientePosDto, RegistrarProveedorPosDto, ActualizarPerfilTiendaDto, ActualizarPosConfigDto, AnularPosVentaDto, EstadoOrdenDto, NotaOrdenDto, RecibirTiendaDto, RevisarOrdenDto, SincronizarPosDto, SubirFotoEntradaDto } from './dto/pos.dto.js';
 
 @Modulo('pos')
 @Controller('pos')
@@ -37,6 +38,7 @@ export class PosController {
     private readonly analisisTienda: AnalisisTiendaService,
     private readonly impresionTienda: ImpresionTiendaService,
     private readonly unidadesVenta: UnidadesVentaService,
+    private readonly productosTienda: ProductosTiendaService,
     private readonly conexionTienda: ConexionTiendaService,
   ) {}
 
@@ -85,6 +87,14 @@ export class PosController {
   @RequireRole(Rol.ENCARGADO_TIENDA, Rol.ADMINISTRACION)
   cambiarUnidades(@Body() dto: CambiarUnidadesDto, @CurrentUser() usuario: UsuarioAutenticado) {
     return this.unidadesVenta.cambiar(usuario, dto);
+  }
+
+  // Producto nuevo desde la caja (al registrar una factura de mercadería que aún no está en el sistema).
+  @Post('productos-nuevos')
+  @UseGuards(RolesGuard)
+  @RequireRole(Rol.ENCARGADO_TIENDA, Rol.ADMINISTRACION)
+  crearProducto(@Body() dto: CrearProductoTiendaDto, @CurrentUser() usuario: UsuarioAutenticado) {
+    return this.productosTienda.crear(usuario, dto);
   }
 
   @Post('entradas-factura/:id/foto')

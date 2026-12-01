@@ -28,6 +28,7 @@ const TIPOS = {
   caja_abierta: ['Caja abierta', 'normal'],
   caja_cerrada: ['Caja cerrada', 'normal'],
   gasto_registrado: ['Gasto con constancia', 'normal'],
+  producto_creado: ['Producto creado desde la caja', 'normal'],
   deposito_registrado: ['Depósito al banco', 'normal'],
   entrada_sin_internet: ['Entrada sin internet', 'atencion'],
   entrada_factura: ['Entrada por factura de compra', 'normal'],

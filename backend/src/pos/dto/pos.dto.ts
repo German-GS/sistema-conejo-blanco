@@ -527,6 +527,41 @@ export class CambiarUnidadesDto {
   varianteIds: string[];
 }
 
+// Crear un producto nuevo desde la caja (entrada por factura): exclusivo de la tienda, con su unidad y su precio de venta.
+export class CrearProductoTiendaDto {
+  @IsUUID()
+  ubicacionId: string;
+
+  @IsString()
+  @MinLength(1, { message: 'Escriba el código del producto.' })
+  @MaxLength(30, { message: 'El código del producto puede tener hasta 30 caracteres.' })
+  codigo: string;
+
+  @IsString()
+  @MinLength(3, { message: 'Escriba el nombre del producto (al menos 3 letras).' })
+  @MaxLength(160)
+  nombre: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  color?: string;
+
+  @IsIn([...UNIDADES_VENTA], { message: 'La unidad de venta debe ser par, pieza, juego, paquete o docena.' })
+  unidad: string;
+
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(1, { message: 'El precio de venta debe ser mayor que cero.' })
+  @Max(9_999_999)
+  precio: number;
+
+  // Proveedor y número de la factura en la que llegó (queda anotado en el historial del producto y en Actividad).
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  referencia?: string;
+}
+
 export class AnularPosVentaDto {
   @IsString()
   @MaxLength(200)
