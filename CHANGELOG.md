@@ -7,6 +7,11 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.51.0 — 1 dic 2026 — Códigos de producto más flexibles (letras pegadas a los dígitos y letras después del guion)
+- **El código del catálogo ahora admite letras justo después de los dígitos** («JK 013A», «JK 013W») **y letras después del guion** («JK 46-LA»). Antes solo se aceptaba guion + número + talla («KW 223-1L»). Se sigue pidiendo: dos letras mayúsculas, un espacio y hasta 4 dígitos; después, hasta 3 letras pegadas, y opcionalmente un guion con número (y talla) o con hasta 3 letras. Lo que teclea la gente se acomoda solo («jk013a» → «JK 013A», «jk 46 - la» → «JK 46-LA»).
+- Todo lo que ya existía sigue igual de válido. Los productos exclusivos de una tienda ya tenían código libre (hasta 30 caracteres) y no cambian.
+- **Nota técnica:** sin cambios en la base de datos; la misma regla en el servidor y en la pantalla de Inventario (crear y editar producto).
+
 ## 1.50.0 — 1 dic 2026 — Crear un producto nuevo desde la caja, al registrar una factura de compra
 - **Alejandra ya puede crear el producto desde la caja.** En Inventario → «Registrar factura de compra», al buscar un producto que no existe aparece **«Crear «texto» como producto nuevo»**. Se piden el código (viene lo que se buscó, hasta 30 caracteres), el color (por defecto «Único»), el nombre, la unidad de venta (par, pieza, juego, paquete o docena) y el **precio de venta al detalle (precio 1)**. Con «Crear y agregar a la factura» el producto se crea y **queda directo en la factura** para anotar su cantidad y su costo sin IVA, como cualquier otro. Los precios 2 y 3, si hacen falta, se ponen en la misma línea con el permiso de precios.
 - **Es un producto exclusivo de esa tienda:** se vende solo en su caja y no sale en pedidos de vendedores, facturas ni otras tiendas (igual que los demás productos de Soxlandia). El código del producto sirve también de código de barras. No se puede repetir un código que ya existe (avisa cuál producto lo tiene).
