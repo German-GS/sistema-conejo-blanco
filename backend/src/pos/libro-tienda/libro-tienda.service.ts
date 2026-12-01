@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull, Repository } from 'typeorm';
 import { ContabilidadService } from '../../contabilidad/contabilidad.service.js';
 import { CuentaBancaria } from '../../pagos/cuenta-bancaria.entity.js';
 import { Ubicacion } from '../../ubicaciones/ubicacion.entity.js';
@@ -14,6 +14,9 @@ import { PosDeposito, PosGasto, TiendaAsiento, TiendaAsientoLinea } from './libr
 const ZONA = 'America/Costa_Rica';
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const cent = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
+
+// Estados de gasto que sacan efectivo de la gaveta en el cierre. Los gastos con constancia (1.49.0 en adelante) NO descuentan.
+export const ESTADOS_GASTO_QUE_DESCUENTAN = "('pendiente', 'aprobado')";
 
 @Injectable()
 export class LibroTiendaService {
@@ -123,7 +126,7 @@ export class LibroTiendaService {
 
   // Efectivo que sale o entra de la gaveta de una caja por gastos y depósitos (lo que suma el cierre).
   async movimientosDeCaja(manager: EntityManager, cajaId: string): Promise<{ gastos: number; depositos: number }> {
-    const [g] = await manager.query(`SELECT COALESCE(SUM(monto), 0)::float8 AS n FROM pos_gastos WHERE caja_id = $1 AND estado <> 'rechazado'`, [cajaId]);
+    const [g] = await manager.query(`SELECT COALESCE(SUM(monto), 0)::float8 AS n FROM pos_gastos WHERE caja_id = $1 AND estado IN ${ESTADOS_GASTO_QUE_DESCUENTAN}`, [cajaId]);
     const [d] = await manager.query(`SELECT COALESCE(SUM(monto), 0)::float8 AS n FROM pos_depositos WHERE caja_id = $1`, [cajaId]);
     return { gastos: cent(Number(g.n)), depositos: cent(Number(d.n)) };
   }
@@ -149,25 +152,33 @@ export class LibroTiendaService {
     return caja;
   }
 
+  // Gasto con constancia: queda anotado con proveedor y factura, pero no genera asiento ni descuenta del efectivo esperado
+  // (decisión de la empresa, 30-nov-2026; revisar en auditoría).
   async registrarGasto(
     usuario: { id: string; rol: string },
-    dto: { ubicacionId: string; categoria: string; monto: number; descripcion: string; proveedor?: string; numeroFactura?: string },
+    dto: { ubicacionId: string; categoria: string; monto: number; descripcion: string; proveedor: string; numeroFactura: string; fechaFactura?: string },
   ): Promise<PosGasto> {
     await this.exigirTienda(usuario, dto.ubicacionId);
     await this.exigirModoReal();
     if (!(CATEGORIAS_GASTO as readonly string[]).includes(dto.categoria)) throw new BadRequestException('La categoría del gasto no es válida.');
     if (!(dto.monto > 0)) throw new BadRequestException('El monto del gasto debe ser mayor que cero.');
+    const proveedor = dto.proveedor?.trim();
+    const numeroFactura = dto.numeroFactura?.trim();
+    if (!proveedor) throw new BadRequestException('Indique el proveedor del gasto.');
+    if (!numeroFactura) throw new BadRequestException('Indique el número de la factura del gasto.');
+    if (dto.fechaFactura && !FECHA.test(dto.fechaFactura)) throw new BadRequestException('La fecha de la factura no es válida.');
     const caja = await this.cajaAbierta(dto.ubicacionId);
     const gasto = this.gastoRepo.create({
       ubicacionId: dto.ubicacionId,
       cajaId: caja.id,
       fecha: hoyISO(),
       categoria: dto.categoria,
-      proveedor: dto.proveedor?.trim() || null,
-      numeroFactura: dto.numeroFactura?.trim() || null,
+      proveedor: proveedor.slice(0, 120),
+      numeroFactura: numeroFactura.slice(0, 60),
+      fechaFactura: dto.fechaFactura || null,
       monto: cent(dto.monto).toFixed(2),
       descripcion: dto.descripcion.trim().slice(0, 200),
-      estado: 'pendiente',
+      estado: 'constancia',
       registradoPorId: usuario.id,
     });
     return this.gastoRepo.save(gasto);
@@ -177,6 +188,7 @@ export class LibroTiendaService {
     return this.dataSource.transaction(async (manager) => {
       const g = await manager.findOne(PosGasto, { where: { id } });
       if (!g) throw new NotFoundException('El gasto no existe.');
+      if (g.estado === 'constancia') throw new BadRequestException('Este gasto es solo constancia: no se aprueba ni genera asiento.');
       if (g.estado !== 'pendiente') throw new BadRequestException(`Este gasto ya está ${g.estado === 'aprobado' ? 'aprobado' : 'rechazado'}.`);
       const monto = Number(g.monto);
       const asiento = await this.asentarEnTransaccion(manager, {
@@ -197,6 +209,7 @@ export class LibroTiendaService {
     if (!motivo.trim()) throw new BadRequestException('Escriba el motivo del rechazo.');
     const g = await this.gastoRepo.findOne({ where: { id } });
     if (!g) throw new NotFoundException('El gasto no existe.');
+    if (g.estado === 'constancia') throw new BadRequestException('Este gasto es solo constancia: no se aprueba ni se rechaza.');
     if (g.estado !== 'pendiente') throw new BadRequestException('Solo se puede rechazar un gasto pendiente.');
     await this.gastoRepo.update(g.id, { estado: 'rechazado', aprobadoPorId: usuarioId, aprobadoEn: new Date(), motivoRechazo: motivo.trim().slice(0, 200) });
     return this.gastoRepo.findOneOrFail({ where: { id: g.id } });
@@ -208,6 +221,8 @@ export class LibroTiendaService {
     if (f.desde && FECHA.test(f.desde)) qb.andWhere('g.fecha >= :d', { d: f.desde });
     if (f.hasta && FECHA.test(f.hasta)) qb.andWhere('g.fecha <= :h', { h: f.hasta });
     if (f.estado) qb.andWhere('g.estado = :e', { e: f.estado });
+    // Los gastos con constancia no son del libro (no tienen asiento): se ven en su propia lista.
+    qb.andWhere("g.estado <> 'constancia'");
     const filas = await qb.getMany();
     const porCategoria = new Map<string, number>();
     for (const g of filas) if (g.estado !== 'rechazado') porCategoria.set(g.categoria, cent((porCategoria.get(g.categoria) ?? 0) + Number(g.monto)));
@@ -215,6 +230,46 @@ export class LibroTiendaService {
       gastos: filas.map((g) => ({ id: g.id, fecha: g.fecha, tienda: g.ubicacion?.nombre, categoria: g.categoria, proveedor: g.proveedor, numeroFactura: g.numeroFactura, monto: Number(g.monto), descripcion: g.descripcion, estado: g.estado, motivoRechazo: g.motivoRechazo })),
       total: cent(filas.filter((g) => g.estado !== 'rechazado').reduce((a, g) => a + Number(g.monto), 0)),
       porCategoria: [...porCategoria.entries()].map(([categoria, monto]) => ({ categoria, nombre: CUENTAS_TIENDA[categoria]?.nombre ?? categoria, monto })),
+    };
+  }
+
+  // Gastos con constancia (solo registro: sin asiento ni efecto en el cierre), para el Panel de tiendas.
+  async listarConstancias(f: { ubicacionId?: string; desde?: string; hasta?: string; texto?: string }) {
+    const qb = this.gastoRepo
+      .createQueryBuilder('g')
+      .leftJoinAndSelect('g.ubicacion', 'u')
+      .where("g.estado = 'constancia'")
+      .orderBy('g.fecha', 'DESC')
+      .addOrderBy('g.creadoEn', 'DESC')
+      .limit(500);
+    if (f.ubicacionId) qb.andWhere('g.ubicacion_id = :u', { u: f.ubicacionId });
+    if (f.desde && FECHA.test(f.desde)) qb.andWhere('g.fecha >= :d', { d: f.desde });
+    if (f.hasta && FECHA.test(f.hasta)) qb.andWhere('g.fecha <= :h', { h: f.hasta });
+    const texto = f.texto?.trim();
+    if (texto) qb.andWhere("(g.proveedor ILIKE :t OR g.numero_factura ILIKE :t OR g.descripcion ILIKE :t)", { t: `%${texto.replace(/[%_\\]/g, (c) => `\\${c}`)}%` });
+    const filas = await qb.getMany();
+    const ids = [...new Set(filas.map((g) => g.registradoPorId))];
+    const usuarios = ids.length ? await this.usuarioRepo.find({ where: { id: In(ids) }, select: { id: true, nombre: true } }) : [];
+    const nombres = new Map(usuarios.map((u) => [u.id, u.nombre]));
+    const porProveedor = new Map<string, number>();
+    for (const g of filas) porProveedor.set(g.proveedor ?? 'Sin proveedor', cent((porProveedor.get(g.proveedor ?? 'Sin proveedor') ?? 0) + Number(g.monto)));
+    return {
+      gastos: filas.map((g) => ({
+        id: g.id,
+        fecha: g.fecha,
+        creadoEn: g.creadoEn,
+        tienda: g.ubicacion?.nombre,
+        categoria: g.categoria,
+        categoriaNombre: CUENTAS_TIENDA[g.categoria]?.nombre?.replace(/^Gasto: /, '') ?? g.categoria,
+        proveedor: g.proveedor,
+        numeroFactura: g.numeroFactura,
+        fechaFactura: g.fechaFactura,
+        monto: Number(g.monto),
+        descripcion: g.descripcion,
+        registradoPor: nombres.get(g.registradoPorId) ?? null,
+      })),
+      total: cent(filas.reduce((a, g) => a + Number(g.monto), 0)),
+      porProveedor: [...porProveedor.entries()].map(([proveedor, monto]) => ({ proveedor, monto })).sort((a, b) => b.monto - a.monto),
     };
   }
 

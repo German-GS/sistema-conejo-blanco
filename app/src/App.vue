@@ -106,7 +106,11 @@ watch(
 function alSesionInvalida() {
   if (!auth.autenticado) return;
   // El encargado de tienda sigue en su caja (con la venta que tenga a medias); solo se le pide confirmar la contraseña.
-  if (auth.esEncargadoTienda) return auth.pasarASesionLocal();
+  if (auth.esEncargadoTienda) {
+    // pos.js se carga solo cuando hace falta (el administrador no lo usa): se mira si hay una caja abierta para decirlo bien en el registro.
+    import('./lib/pos.js').then(({ pos }) => auth.pasarASesionLocal(Boolean(pos.caja)), () => auth.pasarASesionLocal());
+    return;
+  }
   auth.logout();
   router.push({ name: 'login', query: { expirada: '1' } });
 }

@@ -14,7 +14,7 @@ import { Banknote, Barcode, Boxes, Cloud, Download, CloudOff, CircleCheck, Flask
 import logoMenu from '../../logo/logo-menu.png';
 import { useAuthStore } from '../../stores/auth.js';
 import { api, ApiError } from '../../lib/api.js';
-import { formatearColones, formatearFechaHora } from '../../lib/format.js';
+import { fechaHoyISO, formatearColones, formatearFechaHora } from '../../lib/format.js';
 import {
   cuentaVenta, abrirCaja, terminarCajaPrueba, alertasLocales, buscar, buscarExacto, cambiarTienda, esVendible, cerrarCaja, cobrar, descargarCatalogo, detenerPos, efectivoEsperado, elegirTienda, movimientosDeCaja, registrarMovimiento, registrarClienteCaja, registrarProveedorCaja, buscarTiqueteNota, crearNotaCredito,
   BILLETES, MONEDAS, OTROS_MEDIOS, totalesDeCierre, guardarDosCopiasTarjeta, guardarImprimirAuto, redondearTotal, iniciarPos, minimoDe, ajustesPorEnviar, ajustesRechazados, desdeUltimoRespaldo, entradasPorEnviar, entradasRechazadas, reintentarEntradas, guardarConteo, respaldar, restaurar, reintentarAjustes, recepcionPendiente, recepcionesPorEnviar, recepcionesRechazadas, reintentarRecepciones, numeroTexto, pendientes, pos, rechazadas, reintentarRechazadas, resumenTurno, sincronizar, stockDe, sugerenciasPedido, ordenesPendientes,
@@ -776,7 +776,7 @@ async function hacerCerrarCaja() {
   }
 }
 const turno = computed(() => resumenTurno());
-// ---- Gastos y depósitos de la gaveta (se registran con internet; descuentan del efectivo esperado)
+// ---- Gastos (solo constancia: no descuentan del cierre) y depósitos de la gaveta (se registran con internet; los depósitos sí descuentan del efectivo esperado)
 const formMov = ref(''); // '', 'gasto' o 'deposito'
 // Lo que está a medias en pantalla: mientras haya algo, el aviso de «actualización disponible» no deja recargar (se perdería).
 watch([() => carrito.value.length, contando, formMov], () => {
@@ -784,7 +784,7 @@ watch([() => carrito.value.length, contando, formMov], () => {
 });
 onBeforeUnmount(() => (pos.trabajoEnCurso = ''));
 const CATEGORIAS_GASTO = [['5911', 'Limpieza'], ['5912', 'Servicios (agua, luz, internet)'], ['5913', 'Transporte'], ['5914', 'Papelería'], ['5915', 'Otros']];
-const movGasto = reactive({ categoria: '5912', monto: '', descripcion: '', proveedor: '', factura: '' });
+const movGasto = reactive({ categoria: '5912', monto: '', descripcion: '', proveedor: '', factura: '', fechaFactura: fechaHoyISO() });
 const movDeposito = reactive({ monto: '', bancoId: '', referencia: '' });
 const errorMov = ref('');
 const guardandoMov = ref(false);
@@ -876,12 +876,14 @@ async function guardarGasto() {
   const monto = Number(movGasto.monto);
   if (!(monto > 0)) return (errorMov.value = 'Escriba cuánto se pagó.');
   if (movGasto.descripcion.trim().length < 3) return (errorMov.value = 'Describa el gasto (por ejemplo: agua del mes).');
+  if (!movGasto.proveedor.trim()) return (errorMov.value = 'Escoja el proveedor. Si no está en la lista, regístrelo primero en «Proveedores».');
+  if (!movGasto.factura.trim()) return (errorMov.value = 'Escriba el número de la factura.');
   guardandoMov.value = true;
   try {
-    await registrarMovimiento('gasto', { categoria: movGasto.categoria, monto, descripcion: movGasto.descripcion.trim(), proveedor: movGasto.proveedor.trim() || undefined, numeroFactura: movGasto.factura.trim() || undefined });
-    Object.assign(movGasto, { monto: '', descripcion: '', proveedor: '', factura: '' });
+    await registrarMovimiento('gasto', { categoria: movGasto.categoria, monto, descripcion: movGasto.descripcion.trim(), proveedor: movGasto.proveedor.trim(), numeroFactura: movGasto.factura.trim(), fechaFactura: movGasto.fechaFactura || undefined });
+    Object.assign(movGasto, { monto: '', descripcion: '', proveedor: '', factura: '', fechaFactura: fechaHoyISO() });
     formMov.value = '';
-    avisar('Gasto registrado. Queda pendiente de aprobación en la oficina.');
+    avisar('Gasto anotado con su factura. No cambia el efectivo del cierre.');
   } catch (err) {
     errorMov.value = err instanceof Error ? err.message : 'No se pudo registrar el gasto.';
   } finally {
@@ -1440,14 +1442,16 @@ watch(
                 <input v-model="movGasto.descripcion" type="text" maxlength="200" class="input mt-1 !min-h-10 text-sm" placeholder="Por ejemplo: agua del mes" />
               </label>
               <div class="grid grid-cols-2 gap-2">
-                <label class="flex flex-col font-semibold text-slate-700">Proveedor (opcional)
+                <label class="flex flex-col font-semibold text-slate-700">Proveedor
                   <select v-model="movGasto.proveedor" class="input mt-1 !min-h-10 text-sm">
-                    <option value="">Sin proveedor</option>
+                    <option value="">Escoja el proveedor</option>
                     <option v-for="p in pos.catalogo?.proveedores ?? []" :key="p.id" :value="p.nombre">{{ p.nombre }}</option>
                   </select>
                 </label>
-                <label class="flex flex-col font-semibold text-slate-700">Factura (opcional)<input v-model="movGasto.factura" type="text" maxlength="60" class="input mt-1 !min-h-10 text-sm" /></label>
+                <label class="flex flex-col font-semibold text-slate-700">Número de factura<input v-model="movGasto.factura" type="text" maxlength="60" class="input mt-1 !min-h-10 text-sm" /></label>
               </div>
+              <label class="flex flex-col font-semibold text-slate-700">Fecha de la factura<input v-model="movGasto.fechaFactura" type="date" :max="fechaHoyISO()" class="input mt-1 !min-h-10 text-sm" /></label>
+              <p class="rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-600">Este gasto queda anotado como constancia para la oficina. <b>No cambia el efectivo esperado del cierre</b> ni va a los libros.</p>
               <button type="submit" class="min-h-10 rounded-lg bg-slate-800 px-3 text-sm font-bold text-white hover:bg-slate-900 disabled:bg-slate-300" :disabled="guardandoMov || !pos.enLinea">{{ guardandoMov ? 'Guardando…' : 'Guardar gasto' }}</button>
             </form>
             <form v-if="formMov === 'deposito'" class="mt-3 grid gap-2 rounded-xl border border-slate-200 p-3 text-sm" @submit.prevent="guardarDeposito">
@@ -1468,7 +1472,7 @@ watch(
               <p class="font-bold text-slate-700">Gastos y depósitos de este turno</p>
               <ul class="mt-1 divide-y divide-slate-100">
                 <li v-for="m in movimientosTurno" :key="m.id ?? m.registrado" class="flex justify-between py-1">
-                  <span>{{ m.tipo === 'gasto' ? 'Gasto' : 'Depósito a' }} {{ m.tipo === 'gasto' ? m.descripcion : (m.banco ?? 'banco') }}<span v-if="m.tipo === 'gasto' && m.estado !== 'aprobado'" class="ml-1 text-xs text-slate-500">(pendiente)</span></span>
+                  <span>{{ m.tipo === 'gasto' ? 'Gasto' : 'Depósito a' }} {{ m.tipo === 'gasto' ? m.descripcion : (m.banco ?? 'banco') }}<span v-if="m.tipo === 'gasto' && m.estado === 'constancia'" class="ml-1 text-xs text-slate-500">(solo constancia, no afecta el cierre)</span><span v-else-if="m.tipo === 'gasto' && m.estado !== 'aprobado'" class="ml-1 text-xs text-slate-500">(pendiente)</span></span>
                   <span class="tabular-nums">{{ formatearColones(m.monto) }}</span>
                 </li>
               </ul>

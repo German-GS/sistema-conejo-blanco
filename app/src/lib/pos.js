@@ -35,7 +35,7 @@ export const pos = reactive({
   trabajoEnCurso: '', // lo que la persona tiene a medias en pantalla (la pantalla de la caja lo actualiza); impide recargar sin perderlo
   avisoPrueba: '', // aviso cuando una caja de prueba termina sola (se apagó el modo de prueba)
   imprimirAuto: true,
-  movimientosCaja: [], // gastos y depósitos registrados desde esta terminal (descuentan del efectivo esperado)
+  movimientosCaja: [], // gastos (constancia) y depósitos registrados desde esta terminal; solo los depósitos y los gastos anteriores a la 1.49.0 descuentan del efectivo esperado
   dosCopiasTarjeta: true,
 });
 
@@ -658,11 +658,12 @@ export function totalesDeCierre({ efectivoEsperado: esperadoEf = 0, efectivoCont
   return { medios, sinMedios, efectivoEsperado: redondear(esperadoEf), efectivoContado: redondear(contadoEf), diferenciaEfectivo, totalEsperado, totalContado, diferencia: redondear(totalContado - totalEsperado) };
 }
 
-// Gastos (que no se rechazaron) y depósitos registrados en la caja.
+// Gastos y depósitos registrados en la caja. Los gastos con constancia (1.49.0 en adelante, estado 'constancia') solo se anotan:
+// no descuentan del efectivo esperado (decisión de la empresa, 30-nov-2026; revisar en auditoría). Los anteriores (pendiente/aprobado) sí.
 export function movimientosDeCaja(cajaId) {
   const del = pos.movimientosCaja.filter((m) => m.cajaId === cajaId);
   return {
-    gastos: redondear(del.filter((m) => m.tipo === 'gasto').reduce((a, m) => a + m.monto, 0)),
+    gastos: redondear(del.filter((m) => m.tipo === 'gasto' && m.estado !== 'constancia' && m.estado !== 'rechazado').reduce((a, m) => a + m.monto, 0)),
     depositos: redondear(del.filter((m) => m.tipo === 'deposito').reduce((a, m) => a + m.monto, 0)),
     lista: del,
   };
@@ -728,10 +729,11 @@ export async function registrarMovimiento(tipo, datos) {
   // Solo viaja lo que pide el servidor; los datos que solo sirven en la terminal (nombre del banco) se quedan aquí.
   const { bancoNombre, ...envio } = datos;
   const r = await api.post(ruta, { ubicacionId: pos.tienda.id, ...envio });
-  const movimiento = { id: r.id, tipo, cajaId: pos.caja.id, monto: Number(r.monto), descripcion: datos.descripcion ?? '', categoria: r.categoria ?? null, banco: bancoNombre ?? null, referencia: datos.referencia ?? null, estado: r.estado ?? 'aprobado', registrado: r.creadoEn ?? new Date().toISOString() };
+  const movimiento = { id: r.id, tipo, cajaId: pos.caja.id, monto: Number(r.monto), descripcion: datos.descripcion ?? '', categoria: r.categoria ?? null, banco: bancoNombre ?? null, referencia: datos.referencia ?? null, estado: r.estado ?? 'aprobado', proveedor: r.proveedor ?? null, numeroFactura: r.numeroFactura ?? null, registrado: r.creadoEn ?? new Date().toISOString() };
   pos.movimientosCaja = [...pos.movimientosCaja, movimiento];
   await dbPut('kv', JSON.parse(JSON.stringify(pos.movimientosCaja)), 'movimientosCaja');
-  void registrarActividad(`${tipo}_registrado`, `${tipo === 'gasto' ? 'Gasto' : 'Depósito'} de ${formatearColones(movimiento.monto)}${movimiento.descripcion ? `: ${movimiento.descripcion}` : ''}`);
+  const detalleGasto = movimiento.proveedor ? ` · ${movimiento.proveedor} · factura ${movimiento.numeroFactura ?? '—'}` : '';
+  void registrarActividad(`${tipo}_registrado`, `${tipo === 'gasto' ? 'Gasto' : 'Depósito'} de ${formatearColones(movimiento.monto)}${movimiento.descripcion ? `: ${movimiento.descripcion}` : ''}${tipo === 'gasto' ? `${detalleGasto} (solo constancia, no afecta el cierre)` : ''}`);
   return movimiento;
 }
 

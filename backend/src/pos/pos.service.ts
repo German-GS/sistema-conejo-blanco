@@ -162,7 +162,7 @@ export class PosService {
     );
     const efectivo = Number(medios.find((m) => m.medio === 'efectivo')?.monto ?? 0);
     const [{ gastos, depositos }] = await this.dataSource.query(
-      `SELECT (SELECT COALESCE(SUM(monto), 0)::float8 FROM pos_gastos WHERE caja_id = $1) AS gastos,
+      `SELECT (SELECT COALESCE(SUM(monto), 0)::float8 FROM pos_gastos WHERE caja_id = $1 AND estado IN ('pendiente', 'aprobado')) AS gastos,
               (SELECT COALESCE(SUM(monto), 0)::float8 FROM pos_depositos WHERE caja_id = $1) AS depositos`,
       [caja.id],
     );

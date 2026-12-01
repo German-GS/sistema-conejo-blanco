@@ -86,8 +86,9 @@ export const useAuthStore = defineStore('auth', {
       return null;
     },
     // El token venció con el equipo en funcionamiento: no se saca a la persona de la caja, se le pide confirmar la contraseña.
-    pasarASesionLocal() {
-      void registrarActividad('sesion_vencida', 'La sesión venció con la caja abierta; se pidió confirmar la contraseña');
+    // cajaAbierta: si hay una caja abierta en la terminal; así el registro no dice «con la caja abierta» cuando la caja ya se cerró.
+    pasarASesionLocal(cajaAbierta = false) {
+      void registrarActividad('sesion_vencida', `La sesión venció ${cajaAbierta ? 'con la caja abierta' : 'con la caja cerrada'}; se pidió confirmar la contraseña`);
       clearToken();
       localStorage.setItem(LOCAL_KEY, '1');
       this.sesionLocal = true;

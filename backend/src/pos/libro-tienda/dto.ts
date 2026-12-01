@@ -1,4 +1,4 @@
-import { IsIn, IsNumber, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsIn, IsNumber, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { CATEGORIAS_GASTO } from './cuentas-tienda.js';
 
 export class RegistrarGastoDto {
@@ -18,15 +18,22 @@ export class RegistrarGastoDto {
   @MaxLength(200)
   descripcion: string;
 
-  @IsOptional()
+  // Obligatorios: el gasto queda solo como constancia (sin asiento ni efecto en el cierre).
   @IsString()
+  @MinLength(2, { message: 'Indique el proveedor del gasto.' })
   @MaxLength(120)
-  proveedor?: string;
+  proveedor: string;
 
+  @IsString()
+  @MinLength(1, { message: 'Indique el número de la factura del gasto.' })
+  @MaxLength(60)
+  numeroFactura: string;
+
+  // Fecha que trae la factura (AAAA-MM-DD).
   @IsOptional()
   @IsString()
-  @MaxLength(60)
-  numeroFactura?: string;
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'La fecha de la factura no es válida.' })
+  fechaFactura?: string;
 }
 
 export class RegistrarDepositoDto {

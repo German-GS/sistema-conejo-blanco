@@ -16,6 +16,7 @@ import AnalisisTiendaTab from './pos/AnalisisTiendaTab.vue';
 import ImpresionTiendaTab from './pos/ImpresionTiendaTab.vue';
 import ConexionTiendaTab from './pos/ConexionTiendaTab.vue';
 import LibroTiendaTab from './pos/LibroTiendaTab.vue';
+import GastosTiendaTab from './pos/GastosTiendaTab.vue';
 
 // Panel de la tienda: ventas del POS, turnos de caja, alertas de inventario bajo, precios/códigos/mínimos y configuración.
 const auth = useAuthStore();
@@ -24,6 +25,7 @@ const PESTANAS = [
   ['ordenes', 'Pedidos de tienda'],
   ['cajas', 'Cajas'],
   ['libro', 'Libro de tienda'],
+  ['gastos', 'Gastos de tienda'],
   ['actividad', 'Actividad'],
   ['impresion', 'Impresión'],
   ['conexion', 'Conexión'],
@@ -63,6 +65,7 @@ onMounted(async () => {
     <OrdenesTiendaTab v-else-if="pestana === 'ordenes'" :ubicaciones="tiendas" />
     <PosCajasTab v-else-if="pestana === 'cajas'" :ubicaciones="tiendas" />
     <LibroTiendaTab v-else-if="pestana === 'libro'" :ubicaciones="tiendas" />
+    <GastosTiendaTab v-else-if="pestana === 'gastos'" :ubicaciones="tiendas" />
     <PosActividadTab v-else-if="pestana === 'actividad'" :ubicaciones="tiendas" />
     <ImpresionTiendaTab v-else-if="pestana === 'impresion'" :ubicaciones="tiendas" />
     <ConexionTiendaTab v-else-if="pestana === 'conexion'" :ubicaciones="tiendas" />

@@ -58,6 +58,14 @@ export class LibroTiendaController {
     return this.libro.listarGastos({ ubicacionId: q.ubicacionId, desde: q.desde, hasta: q.hasta, estado: q.estado });
   }
 
+  // Gastos con constancia (solo registro: sin asiento ni efecto en el cierre).
+  @Get('gastos-constancia')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions(Permiso.POS_VER)
+  gastosConstancia(@Query() q: Record<string, string>) {
+    return this.libro.listarConstancias({ ubicacionId: q.ubicacionId, desde: q.desde, hasta: q.hasta, texto: q.texto });
+  }
+
   @Get('depositos')
   @UseGuards(PermissionsGuard)
   @RequirePermissions(Permiso.POS_VER)

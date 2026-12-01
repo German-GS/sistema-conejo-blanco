@@ -68,8 +68,11 @@ export class TiendaAsientoLinea {
   haber: string;
 }
 
-// Gasto que se paga de la gaveta de la caja. Cuenta para el efectivo esperado desde que se registra
-// (salvo que se rechace); su asiento se genera al aprobarlo.
+// Gasto que se anota desde la caja.
+// Desde la 1.49.0 es SOLO CONSTANCIA (estado 'constancia'): proveedor y factura obligatorios, sin asiento y sin
+// efecto en el efectivo esperado del cierre. Decisión de la empresa (30-nov-2026); debe revisarse cuando se haga
+// una auditoría. Los gastos anteriores (estado pendiente / aprobado / rechazado) conservan su comportamiento:
+// pendiente y aprobado descuentan del efectivo esperado y el aprobado tiene su asiento.
 @Entity({ name: 'pos_gastos' })
 export class PosGasto {
   @PrimaryGeneratedColumn('uuid')
@@ -104,9 +107,14 @@ export class PosGasto {
   @Column({ type: 'varchar', length: 200 })
   descripcion: string;
 
-  // pendiente = esperando aprobación; aprobado = ya tiene asiento; rechazado = no cuenta.
+  // constancia = solo registro (no toca cierre ni libros). Los anteriores: pendiente = esperando aprobación;
+  // aprobado = ya tiene asiento; rechazado = no cuenta.
   @Column({ type: 'varchar', length: 12, default: 'pendiente' })
   estado: string;
+
+  // Fecha que trae la factura del proveedor (no la del registro).
+  @Column({ type: 'date', name: 'fecha_factura', nullable: true })
+  fechaFactura: string | null;
 
   @Column({ type: 'uuid', name: 'registrado_por_id' })
   registradoPorId: string;
