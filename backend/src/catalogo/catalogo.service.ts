@@ -256,13 +256,19 @@ export class CatalogoService {
       precioPorPar: dto.precioPorPar.toFixed(2),
       costo: dto.costo !== undefined ? dto.costo.toFixed(2) : null,
       precioTienda: dto.precioTienda ? dto.precioTienda.toFixed(2) : null,
+      precioTienda2: dto.precioTienda2 ? dto.precioTienda2.toFixed(2) : null,
+      precioTienda3: dto.precioTienda3 ? dto.precioTienda3.toFixed(2) : null,
+      aplicaPromo: Boolean(dto.precioTienda2) && dto.aplicaPromo !== false,
+      aplicaMayorista: Boolean(dto.precioTienda3) && dto.aplicaMayorista !== false,
       codigoBarras: dto.codigoBarras ? dto.codigoBarras.trim() : null,
     });
     if (variante.codigoBarras) await this.verificarCodigoBarrasLibre(variante.codigoBarras);
     const guardada = await this.varianteRepo.save(variante);
     const detalleCosto = guardada.costo ? `, costo ${formatearColones(guardada.costo)}` : '';
+    const precios = [guardada.precioTienda, guardada.precioTienda2, guardada.precioTienda3];
+    const detalleTienda = guardada.precioTienda ? `, precios de tienda ${precios.filter(Boolean).map((p) => formatearColones(p as string)).join(' / ')}` : '';
     await this.registrarEdicion(dto.productoId, usuarioId, [
-      `Color agregado: ${guardada.color} (${formatearColones(guardada.precioPorPar)}${detalleCosto})`,
+      `Color agregado: ${guardada.color} (${formatearColones(guardada.precioPorPar)}${detalleCosto}${detalleTienda})`,
     ]);
     return guardada;
   }

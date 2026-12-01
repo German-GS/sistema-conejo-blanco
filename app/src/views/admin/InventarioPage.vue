@@ -74,10 +74,27 @@ const normalizarSiCorresponde = (codigo, exclusivo) => (exclusivo ? codigo.trim(
 // costo es opcional pero es lo que le pone piso a los descuentos que
 // pueda dar el vendedor (ver NuevoPedidoPage) — sin costo cargado, ese
 // color no tiene piso de margen protegido.
-const variantesNuevas = ref([{ color: '', precioPorPar: '', costo: '' }]);
+// Producto exclusivo de una tienda: en vez del precio por par de mayoreo se anotan los 3 precios de la tienda
+// (1 = detalle, 2 = promoción desde 3 pares del mismo código, 3 = mayorista). precioPorPar queda igual al precio 1.
+const filaVacia = () => ({ color: '', precioPorPar: '', costo: '', p1: '', p2: '', p3: '' });
+const variantesNuevas = ref([filaVacia()]);
+const esDeTienda = computed(() => Boolean(nuevoProducto.ubicacionExclusivaId));
 
 function agregarFilaVariante() {
-  variantesNuevas.value.push({ color: '', precioPorPar: '', costo: '' });
+  variantesNuevas.value.push(filaVacia());
+}
+
+// Lo que se envía para un color: con tienda, los 3 precios (los precios 2 y 3 entran en la promoción y el mayoreo si se escriben).
+function cuerpoVariante(v, deTienda) {
+  const base = { color: v.color.trim(), costo: v.costo ? Number(v.costo) : undefined };
+  if (!deTienda) return { ...base, precioPorPar: Number(v.precioPorPar) };
+  return {
+    ...base,
+    precioPorPar: Number(v.p1),
+    precioTienda: Number(v.p1),
+    ...(Number(v.p2) > 0 ? { precioTienda2: Number(v.p2), aplicaPromo: true } : {}),
+    ...(Number(v.p3) > 0 ? { precioTienda3: Number(v.p3), aplicaMayorista: true } : {}),
+  };
 }
 
 function quitarFilaVariante(index) {
@@ -85,7 +102,7 @@ function quitarFilaVariante(index) {
 }
 
 const variantesNuevasValidas = computed(() =>
-  variantesNuevas.value.filter((v) => v.color.trim() && Number(v.precioPorPar) > 0),
+  variantesNuevas.value.filter((v) => v.color.trim() && Number(esDeTienda.value ? v.p1 : v.precioPorPar) > 0),
 );
 
 const productoNuevoValido = computed(
@@ -93,7 +110,7 @@ const productoNuevoValido = computed(
 );
 
 const productoParaVariante = ref(null);
-const nuevaVariante = reactive({ color: '', precioPorPar: '', costo: '' });
+const nuevaVariante = reactive({ color: '', precioPorPar: '', costo: '', p1: '', p2: '', p3: '' });
 const guardandoVariante = ref(false);
 
 // Solo gerencia y el administrador del sistema; solo si el producto nunca se usó y no tiene existencias.
@@ -157,15 +174,11 @@ async function crearProducto() {
     // Cada creación (producto y cada color) queda en la bitácora por su
     // cuenta (ver ProductoEdicion en el backend).
     for (const v of variantesNuevasValidas.value) {
-      await api.post(`/catalogo/productos/${producto.id}/variantes`, {
-        color: v.color.trim(),
-        precioPorPar: Number(v.precioPorPar),
-        costo: v.costo ? Number(v.costo) : undefined,
-      });
+      await api.post(`/catalogo/productos/${producto.id}/variantes`, cuerpoVariante(v, esDeTienda.value));
     }
 
     Object.assign(nuevoProducto, { codigo: '', nombre: '', descripcion: '', cabys: '', esPrueba: false, ubicacionExclusivaId: '' });
-    variantesNuevas.value = [{ color: '', precioPorPar: '', costo: '' }];
+    variantesNuevas.value = [filaVacia()];
     mostrarFormProducto.value = false;
     await cargar();
   } catch (err) {
@@ -180,19 +193,18 @@ function abrirFormVariante(producto) {
   nuevaVariante.color = '';
   nuevaVariante.precioPorPar = '';
   nuevaVariante.costo = '';
+  nuevaVariante.p1 = '';
+  nuevaVariante.p2 = '';
+  nuevaVariante.p3 = '';
   productoEnEdicion.value = null;
   fotosAbiertas.value = null;
 }
 
-async function crearVariante(productoId) {
+async function crearVariante(producto) {
   error.value = '';
   guardandoVariante.value = true;
   try {
-    await api.post(`/catalogo/productos/${productoId}/variantes`, {
-      color: nuevaVariante.color.trim(),
-      precioPorPar: Number(nuevaVariante.precioPorPar),
-      costo: nuevaVariante.costo ? Number(nuevaVariante.costo) : undefined,
-    });
+    await api.post(`/catalogo/productos/${producto.id}/variantes`, cuerpoVariante(nuevaVariante, Boolean(producto.ubicacionExclusivaId)));
     productoParaVariante.value = null;
     await cargar();
   } catch (err) {
@@ -450,15 +462,25 @@ async function cargarEdiciones(productoId) {
 
       <div>
         <label class="label">Colores * (al menos uno)</label>
-        <p class="mb-2 text-sm text-slate-500">
+        <p v-if="esDeTienda" class="mb-2 text-sm text-slate-500">
+          Producto de tienda: anote los <b>3 precios de la tienda</b>. <b>Precio 1</b> es el de detalle (obligatorio); <b>precio 2</b> es la promoción
+          desde 3 pares del mismo código y <b>precio 3</b> es para clientes mayoristas (si los escribe, el producto entra en la promoción y en el
+          mayoreo). El costo es opcional y pone el piso de los descuentos. El color es texto libre; si no tiene, escriba «Único».
+        </p>
+        <p v-else class="mb-2 text-sm text-slate-500">
           El color es texto libre — sirve igual para un color de catálogo normal que para uno personalizado hecho
           a la medida. El costo es opcional, pero sin costo cargado ese color no tiene piso de margen protegido
-          cuando el vendedor dé un descuento.
+          cuando el vendedor dé un descuento. Los precios de tienda (1, 2 y 3) se ponen después en Panel de tiendas → Inventario → Productos y precios.
         </p>
         <div class="flex flex-col gap-2">
-          <div v-for="(v, index) in variantesNuevas" :key="index" class="flex items-center gap-2">
-            <input v-model="v.color" type="text" placeholder="Color (ej. Rojo, o 'Azul rey personalizado')" class="input flex-1" />
-            <input v-model="v.precioPorPar" type="number" min="0" step="0.01" placeholder="₡ venta" class="input w-28" />
+          <div v-for="(v, index) in variantesNuevas" :key="index" class="flex flex-wrap items-center gap-2">
+            <input v-model="v.color" type="text" :placeholder="esDeTienda ? 'Color (si no tiene, escriba Único)' : 'Color (ej. Rojo, o \'Azul rey personalizado\')'" class="input min-w-[10rem] flex-1" />
+            <template v-if="esDeTienda">
+              <input v-model="v.p1" type="number" min="0" step="0.01" placeholder="₡ Precio 1" class="input w-36" aria-label="Precio 1, al detalle" />
+              <input v-model="v.p2" type="number" min="0" step="0.01" placeholder="₡ Precio 2" class="input w-40" aria-label="Precio 2, promoción" />
+              <input v-model="v.p3" type="number" min="0" step="0.01" placeholder="₡ Precio 3" class="input w-36" aria-label="Precio 3, mayorista" />
+            </template>
+            <input v-else v-model="v.precioPorPar" type="number" min="0" step="0.01" placeholder="₡ venta" class="input w-28" />
             <input v-model="v.costo" type="number" min="0" step="0.01" placeholder="₡ costo" class="input w-28" />
             <button
               type="button"
@@ -625,7 +647,14 @@ async function cargarEdiciones(productoId) {
         </div>
 
         <div v-if="productoParaVariante === producto.id" class="mb-3 flex flex-col gap-2 rounded-xl bg-slate-50 p-3">
-          <div class="grid grid-cols-3 gap-2">
+          <div v-if="producto.ubicacionExclusivaId" class="grid grid-cols-2 gap-2 sm:grid-cols-5">
+            <input v-model="nuevaVariante.color" type="text" placeholder="Color" class="input" />
+            <input v-model="nuevaVariante.p1" type="number" min="0" step="0.01" placeholder="₡ Precio 1" class="input" aria-label="Precio 1, al detalle" />
+            <input v-model="nuevaVariante.p2" type="number" min="0" step="0.01" placeholder="₡ Precio 2" class="input" aria-label="Precio 2, promoción" />
+            <input v-model="nuevaVariante.p3" type="number" min="0" step="0.01" placeholder="₡ Precio 3" class="input" aria-label="Precio 3, mayorista" />
+            <input v-model="nuevaVariante.costo" type="number" min="0" step="0.01" placeholder="₡ costo" class="input" />
+          </div>
+          <div v-else class="grid grid-cols-3 gap-2">
             <input v-model="nuevaVariante.color" type="text" placeholder="Color" class="input" />
             <input v-model="nuevaVariante.precioPorPar" type="number" min="0" step="0.01" placeholder="₡ venta" class="input" />
             <input v-model="nuevaVariante.costo" type="number" min="0" step="0.01" placeholder="₡ costo" class="input" />
@@ -633,8 +662,8 @@ async function cargarEdiciones(productoId) {
           <button
             type="button"
             class="btn-primary"
-            :disabled="!nuevaVariante.color.trim() || !nuevaVariante.precioPorPar || guardandoVariante"
-            @click="crearVariante(producto.id)"
+            :disabled="!nuevaVariante.color.trim() || !(producto.ubicacionExclusivaId ? nuevaVariante.p1 : nuevaVariante.precioPorPar) || guardandoVariante"
+            @click="crearVariante(producto)"
           >
             Agregar color
           </button>

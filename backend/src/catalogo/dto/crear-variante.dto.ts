@@ -1,4 +1,4 @@
-import { IsNumber, IsOptional, IsPositive, IsString, IsUUID, Matches, Max, MaxLength, MinLength } from 'class-validator';
+import { IsBoolean, IsNumber, IsOptional, IsPositive, IsString, IsUUID, Matches, Max, MaxLength, MinLength } from 'class-validator';
 
 // Max en precioPorPar/costo: el mismo límite que admite la columna
 // decimal(12,2) de VarianteProducto — sin esto, un número más grande
@@ -31,6 +31,27 @@ export class CrearVarianteDto {
   @IsPositive()
   @Max(9_999_999_999.99)
   precioTienda?: number | null;
+
+  // Precio 2 (promoción por pares del mismo código) y precio 3 (cliente mayorista) de la tienda, y si el producto entra en cada uno.
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive()
+  @Max(9_999_999_999.99)
+  precioTienda2?: number | null;
+
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive()
+  @Max(9_999_999_999.99)
+  precioTienda3?: number | null;
+
+  @IsOptional()
+  @IsBoolean()
+  aplicaPromo?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  aplicaMayorista?: boolean;
 
   // Código de barras que lee el lector de la caja. null o vacío = quitarlo.
   @IsOptional()

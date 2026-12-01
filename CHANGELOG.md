@@ -7,6 +7,11 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.52.0 — 1 dic 2026 — Los 3 precios de la tienda al crear un producto de tienda
+- **Al crear un producto «exclusivo de una tienda» (Inventario → + Producto), cada color pide los 3 precios de la tienda:** precio 1 (al detalle, obligatorio), precio 2 (promoción desde 3 pares del mismo código) y precio 3 (mayorista), además del costo opcional. Si se escriben el precio 2 y el 3, el producto entra solo en la promoción y en el mayoreo. Antes solo pedía un «precio de venta» (de mayoreo) y los precios de tienda había que ponerlos después. Lo mismo vale para «+ Color» en un producto exclusivo de tienda.
+- Un producto del catálogo general sigue pidiendo su precio de venta; los precios de tienda de esos se ponen en Panel de tiendas → Inventario → Productos y precios (con las tres casillas de precio y las marcas de promoción y mayorista).
+- **Nota técnica:** sin cambios en la base de datos; al crear un color el servidor ahora acepta `precioTienda2`, `precioTienda3`, `aplicaPromo` y `aplicaMayorista`.
+
 ## 1.51.0 — 1 dic 2026 — Códigos de producto más flexibles (letras pegadas a los dígitos y letras después del guion)
 - **El código del catálogo ahora admite letras justo después de los dígitos** («JK 013A», «JK 013W») **y letras después del guion** («JK 46-LA»). Antes solo se aceptaba guion + número + talla («KW 223-1L»). Se sigue pidiendo: dos letras mayúsculas, un espacio y hasta 4 dígitos; después, hasta 3 letras pegadas, y opcionalmente un guion con número (y talla) o con hasta 3 letras. Lo que teclea la gente se acomoda solo («jk013a» → «JK 013A», «jk 46 - la» → «JK 46-LA»).
 - Todo lo que ya existía sigue igual de válido. Los productos exclusivos de una tienda ya tenían código libre (hasta 30 caracteres) y no cambian.
