@@ -562,6 +562,25 @@ export class CrearProductoTiendaDto {
   referencia?: string;
 }
 
+// Subir o bajar la existencia de un producto de una tienda desde el Panel (cantidad con signo: positiva sube, negativa baja).
+export class AjustarInventarioPanelDto {
+  @IsUUID()
+  ubicacionId: string;
+
+  @IsUUID()
+  varianteId: string;
+
+  @IsInt({ message: 'La cantidad debe ser un número entero.' })
+  @Min(-100000)
+  @Max(100000)
+  cantidad: number;
+
+  @IsString()
+  @MinLength(5, { message: 'Escriba el motivo del ajuste (al menos 5 letras).' })
+  @MaxLength(250)
+  motivo: string;
+}
+
 export class AnularPosVentaDto {
   @IsString()
   @MaxLength(200)

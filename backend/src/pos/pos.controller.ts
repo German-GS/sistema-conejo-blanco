@@ -19,10 +19,11 @@ import { AnalisisTiendaService } from './analisis-tienda.service.js';
 import { ImpresionTiendaService } from './impresion-tienda.service.js';
 import { UnidadesVentaService } from './unidades-venta.service.js';
 import { ProductosTiendaService } from './productos-tienda.service.js';
+import { AjustesTiendaService } from './ajustes-tienda.service.js';
 import { ConexionTiendaService } from './conexion-tienda.service.js';
 import { Req } from '@nestjs/common';
 import type { Request } from 'express';
-import { CambiarUnidadesDto, CrearProductoTiendaDto, CorregirFormaPagoDto, CrearNotaCreditoPosDto, RegistrarClientePosDto, RegistrarProveedorPosDto, ActualizarPerfilTiendaDto, ActualizarPosConfigDto, AnularPosVentaDto, EstadoOrdenDto, NotaOrdenDto, RecibirTiendaDto, RevisarOrdenDto, SincronizarPosDto, SubirFotoEntradaDto } from './dto/pos.dto.js';
+import { AjustarInventarioPanelDto, CambiarUnidadesDto, CrearProductoTiendaDto, CorregirFormaPagoDto, CrearNotaCreditoPosDto, RegistrarClientePosDto, RegistrarProveedorPosDto, ActualizarPerfilTiendaDto, ActualizarPosConfigDto, AnularPosVentaDto, EstadoOrdenDto, NotaOrdenDto, RecibirTiendaDto, RevisarOrdenDto, SincronizarPosDto, SubirFotoEntradaDto } from './dto/pos.dto.js';
 
 @Modulo('pos')
 @Controller('pos')
@@ -39,6 +40,7 @@ export class PosController {
     private readonly impresionTienda: ImpresionTiendaService,
     private readonly unidadesVenta: UnidadesVentaService,
     private readonly productosTienda: ProductosTiendaService,
+    private readonly ajustesTienda: AjustesTiendaService,
     private readonly conexionTienda: ConexionTiendaService,
   ) {}
 
@@ -95,6 +97,14 @@ export class PosController {
   @RequireRole(Rol.ENCARGADO_TIENDA, Rol.ADMINISTRACION)
   crearProducto(@Body() dto: CrearProductoTiendaDto, @CurrentUser() usuario: UsuarioAutenticado) {
     return this.productosTienda.crear(usuario, dto);
+  }
+
+  // Subir o bajar la existencia de un producto de una tienda desde el Panel, siempre con motivo (queda en kardex, bitácora y Actividad).
+  @Post('ajuste-inventario')
+  @UseGuards(RolesGuard)
+  @RequireRole(Rol.ENCARGADO_TIENDA, Rol.ADMINISTRACION)
+  ajustarInventario(@Body() dto: AjustarInventarioPanelDto, @CurrentUser() usuario: UsuarioAutenticado) {
+    return this.ajustesTienda.ajustarDesdePanel(usuario, dto);
   }
 
   @Post('entradas-factura/:id/foto')

@@ -74,6 +74,34 @@ async function cargar() {
 onMounted(cargar);
 watch(tienda, cargar);
 
+// Subir o bajar la existencia de un producto de la tienda desde aquí. Siempre con motivo; queda en el kardex, en la bitácora y en
+// Actividad de la tienda (marcado como «Inventario ajustado desde el Panel»). No genera asientos ni toca el cierre de caja.
+const MOTIVOS = ['Conteo físico', 'Mercadería recibida sin factura', 'Mercadería dañada o perdida', 'Corrección de un error'];
+const ajuste = ref(null); // { fila, modo: 'subir' | 'bajar', cantidad, motivo, guardando, error }
+function abrirAjuste(f, modo) {
+  ajuste.value = { fila: f, modo, cantidad: '', motivo: '', guardando: false, error: '' };
+}
+const cantidadAjuste = computed(() => Math.max(0, Math.trunc(Number(ajuste.value?.cantidad) || 0)));
+const quedara = computed(() => (ajuste.value ? ajuste.value.fila.stock + (ajuste.value.modo === 'subir' ? cantidadAjuste.value : -cantidadAjuste.value) : 0));
+async function guardarAjuste() {
+  const a = ajuste.value;
+  a.error = '';
+  if (!(cantidadAjuste.value > 0)) return (a.error = 'Escriba cuántos va a ' + (a.modo === 'subir' ? 'subir.' : 'bajar.'));
+  if (a.modo === 'bajar' && cantidadAjuste.value > a.fila.stock) return (a.error = `No se puede bajar ${cantidadAjuste.value}: solo hay ${a.fila.stock}.`);
+  if (a.motivo.trim().length < 5) return (a.error = 'Escriba el motivo del ajuste (al menos 5 letras).');
+  a.guardando = true;
+  try {
+    const r = await api.post('/pos/ajuste-inventario', { ubicacionId: tienda.value, varianteId: a.fila.varianteId, cantidad: a.modo === 'subir' ? cantidadAjuste.value : -cantidadAjuste.value, motivo: a.motivo.trim() });
+    a.fila.stock = r.despues;
+    exito(`Inventario ajustado: ${r.codigo} pasó de ${r.antes} a ${r.despues}. Quedó anotado en Actividad y en el kardex.`);
+    ajuste.value = null;
+  } catch (err) {
+    a.error = err instanceof ApiError ? err.message : 'No se pudo ajustar el inventario.';
+  } finally {
+    if (ajuste.value) ajuste.value.guardando = false;
+  }
+}
+
 const visibles = computed(() => {
   const palabras = sinTildes(buscar.value).split(/\s+/).filter(Boolean);
   return filas.value.filter((f) => (!soloSinPrecio.value || !f.precioTienda) && (!filtroUnidad.value || f.unidad === filtroUnidad.value) && palabras.every((p) => sinTildes(`${f.codigo} ${f.nombre} ${f.color} ${f.codigoBarras}`).includes(p)));
@@ -213,7 +241,7 @@ async function guardar() {
     <Cargando v-if="cargando" texto="Cargando…" compacto />
     <div class="tabla-fija">
       <table class="w-full min-w-[88rem] text-sm">
-        <thead><tr class="border-b border-slate-200 text-left text-xs text-slate-500"><th class="py-1 pr-2">Producto</th><th class="py-1 pr-2">Color</th><th class="py-1 pr-2">Unidad</th><th class="py-1 pr-2 text-right">Mayoreo</th><th class="py-1 pr-2">Precio tienda</th><th class="py-1 pr-2" title="Precio 2: se cobra a los pares del mismo código desde el mínimo de promoción (solo si el producto entra en la promoción).">Precio 2 (promo)</th><th class="py-1 pr-2" title="Precio 3: se cobra a clientes mayoristas, a cualquier cantidad (solo si el producto entra en precio mayorista).">Precio 3 (mayorista)</th><th class="py-1 pr-2">Promo</th><th class="py-1 pr-2">Mayorista</th><th class="py-1 pr-2" title="Porcentaje máximo que la caja puede rebajar este producto (0 = no se rebaja). Nunca se vende por debajo del costo.">Rebajo máx. %</th><th class="py-1 pr-2">Código de barras</th><th class="py-1 pr-2 text-right">Existencia</th><th class="py-1">Mínimo</th></tr></thead>
+        <thead><tr class="border-b border-slate-200 text-left text-xs text-slate-500"><th class="py-1 pr-2">Producto</th><th class="py-1 pr-2">Color</th><th class="py-1 pr-2">Unidad</th><th class="py-1 pr-2 text-right">Mayoreo</th><th class="py-1 pr-2">Precio tienda</th><th class="py-1 pr-2" title="Precio 2: se cobra a los pares del mismo código desde el mínimo de promoción (solo si el producto entra en la promoción).">Precio 2 (promo)</th><th class="py-1 pr-2" title="Precio 3: se cobra a clientes mayoristas, a cualquier cantidad (solo si el producto entra en precio mayorista).">Precio 3 (mayorista)</th><th class="py-1 pr-2">Promo</th><th class="py-1 pr-2">Mayorista</th><th class="py-1 pr-2" title="Porcentaje máximo que la caja puede rebajar este producto (0 = no se rebaja). Nunca se vende por debajo del costo.">Rebajo máx. %</th><th class="py-1 pr-2">Código de barras</th><th class="py-1 pr-2 text-right">Existencia</th><th class="py-1 pr-2">Inventario</th><th class="py-1">Mínimo</th></tr></thead>
         <tbody>
           <tr v-for="f in visibles" :key="f.varianteId" class="border-b border-slate-100">
             <td class="py-1 pr-2"><span class="font-medium text-slate-800">{{ f.codigo }}</span><span class="block text-xs text-slate-500">{{ f.nombre }}</span></td>
@@ -228,11 +256,35 @@ async function guardar() {
             <td class="py-1 pr-2"><input v-model="f.rebajoMaxPct" type="number" min="0" max="100" step="1" class="input !w-20" :class="cambioRebajo(f) ? '!border-blue-500' : ''" :aria-label="`Rebajo máximo %: ${f.codigo} ${f.color}`" /></td>
             <td class="py-1 pr-2"><input v-model="f.codigoBarras" type="text" maxlength="40" class="input !w-44 font-mono" :class="cambioCodigo(f) ? '!border-blue-500' : ''" /></td>
             <td class="py-1 pr-2 text-right font-semibold" :class="f.stock <= 0 ? 'text-red-600' : ''">{{ f.stock }}<span class="block text-xs font-normal text-slate-500">{{ nombreUnidad(f.unidad, f.stock) }}</span></td>
+            <td class="py-1 pr-2 whitespace-nowrap">
+              <button type="button" class="rounded-lg border-2 border-green-600 px-2 py-1 text-xs font-bold text-green-700 hover:bg-green-50" :aria-label="`Subir inventario: ${f.codigo} ${f.color}`" @click="abrirAjuste(f, 'subir')">▲ Subir</button>
+              <button type="button" class="ml-1 rounded-lg border-2 border-red-600 px-2 py-1 text-xs font-bold text-red-700 hover:bg-red-50" :aria-label="`Bajar inventario: ${f.codigo} ${f.color}`" @click="abrirAjuste(f, 'bajar')">▼ Bajar</button>
+            </td>
             <td class="py-1"><input v-model="f.minimo" type="number" min="0" step="1" class="input !w-20" :class="cambioMinimo(f) ? '!border-blue-500' : ''" /></td>
           </tr>
-          <tr v-if="!visibles.length && !cargando"><td colspan="13" class="py-3 text-slate-500">No hay productos con ese filtro.</td></tr>
+          <tr v-if="!visibles.length && !cargando"><td colspan="14" class="py-3 text-slate-500">No hay productos con ese filtro.</td></tr>
         </tbody>
       </table>
+    </div>
+    <div v-if="ajuste" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" @click.self="ajuste = null">
+      <div class="w-full max-w-md space-y-3 rounded-2xl bg-white p-5 shadow-xl" role="dialog" aria-modal="true">
+        <p class="text-lg font-bold" :class="ajuste.modo === 'subir' ? 'text-green-700' : 'text-red-700'">{{ ajuste.modo === 'subir' ? '▲ Subir' : '▼ Bajar' }} el inventario</p>
+        <p class="text-sm text-slate-700"><b>{{ ajuste.fila.codigo }}</b><span v-if="ajuste.fila.color && ajuste.fila.color !== 'Único'"> {{ ajuste.fila.color }}</span> · {{ ajuste.fila.nombre }}<br />En {{ ubicaciones.find((u) => u.id === tienda)?.nombre }} hay <b>{{ ajuste.fila.stock }}</b> {{ nombreUnidad(ajuste.fila.unidad, ajuste.fila.stock) }}.</p>
+        <label class="flex flex-col text-sm font-semibold text-slate-700">¿Cuántos va a {{ ajuste.modo === 'subir' ? 'subir' : 'bajar' }}?
+          <input v-model="ajuste.cantidad" type="number" min="1" step="1" inputmode="numeric" class="input mt-1 text-lg font-bold" />
+        </label>
+        <label class="flex flex-col text-sm font-semibold text-slate-700">Motivo (obligatorio)
+          <input v-model="ajuste.motivo" type="text" maxlength="250" class="input mt-1" placeholder="Por qué se ajusta" />
+        </label>
+        <div class="flex flex-wrap gap-1"><button v-for="m in MOTIVOS" :key="m" type="button" class="rounded-full border border-slate-300 px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100" @click="ajuste.motivo = m">{{ m }}</button></div>
+        <p v-if="cantidadAjuste > 0" class="rounded-lg bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-800">Quedará en <b>{{ quedara }}</b> {{ nombreUnidad(ajuste.fila.unidad, quedara) }} (hoy {{ ajuste.fila.stock }}).</p>
+        <p class="text-xs text-slate-500">Queda anotado en el kardex, en la bitácora y en Actividad de la tienda con su nombre y el motivo. No genera asientos ni cambia el cierre de caja.</p>
+        <p v-if="ajuste.error" class="rounded-lg bg-red-100 px-3 py-2 text-sm font-semibold text-red-700">{{ ajuste.error }}</p>
+        <div class="flex gap-2">
+          <button type="button" class="btn-secondary flex-1" @click="ajuste = null">Cancelar</button>
+          <button type="button" class="btn-primary flex-1" :disabled="ajuste.guardando" @click="guardarAjuste">{{ ajuste.guardando ? 'Guardando…' : ajuste.modo === 'subir' ? 'Subir inventario' : 'Bajar inventario' }}</button>
+        </div>
+      </div>
     </div>
     <div class="sticky bottom-0 flex items-center justify-between gap-2 border-t border-slate-200 bg-white py-2">
       <p class="text-sm text-slate-500">{{ sucias.length }} fila(s) con cambios</p>

@@ -7,6 +7,12 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.53.0 — 1 dic 2026 — Subir o bajar el inventario de una tienda desde el Panel, con registro bien visible
+- **Panel de tiendas → Inventario → Productos y precios:** cada producto tiene ahora los botones **▲ Subir** y **▼ Bajar**. Piden cuántos, y un **motivo obligatorio** (con atajos: «Conteo físico», «Mercadería recibida sin factura», «Mercadería dañada o perdida», «Corrección de un error»), y muestran cómo quedará la existencia antes de confirmar. No deja bajar más de lo que hay ni guardar sin motivo.
+- **Queda un registro obvio:** en **Actividad** de la tienda aparece «Inventario ajustado desde el Panel» (resaltado) con quién lo hizo, el producto, **SUBIÓ/BAJÓ**, la cantidad, de cuánto a cuánto quedó y el motivo; además queda en el kardex del producto (como ajuste de conteo) y en la bitácora del administrador del sistema.
+- **No genera asientos contables ni cambia el cierre de caja** (igual que los ajustes desde la caja). Necesita el permiso «Cambiar el inventario de las tiendas»; el cambio se ve en la caja al actualizar el catálogo (cada 10 minutos o al recargar).
+- **Nota técnica:** sin cambios en la base de datos; ruta nueva `POST /pos/ajuste-inventario`.
+
 ## 1.52.0 — 1 dic 2026 — Los 3 precios de la tienda al crear un producto de tienda
 - **Al crear un producto «exclusivo de una tienda» (Inventario → + Producto), cada color pide los 3 precios de la tienda:** precio 1 (al detalle, obligatorio), precio 2 (promoción desde 3 pares del mismo código) y precio 3 (mayorista), además del costo opcional. Si se escriben el precio 2 y el 3, el producto entra solo en la promoción y en el mayoreo. Antes solo pedía un «precio de venta» (de mayoreo) y los precios de tienda había que ponerlos después. Lo mismo vale para «+ Color» en un producto exclusivo de tienda.
 - Un producto del catálogo general sigue pidiendo su precio de venta; los precios de tienda de esos se ponen en Panel de tiendas → Inventario → Productos y precios (con las tres casillas de precio y las marcas de promoción y mayorista).
