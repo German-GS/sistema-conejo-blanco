@@ -17,6 +17,7 @@ import ImpresionTiendaTab from './pos/ImpresionTiendaTab.vue';
 import ConexionTiendaTab from './pos/ConexionTiendaTab.vue';
 import LibroTiendaTab from './pos/LibroTiendaTab.vue';
 import GastosTiendaTab from './pos/GastosTiendaTab.vue';
+import TiendasAdmin from './pos/TiendasAdmin.vue';
 
 // Panel de la tienda: ventas del POS, turnos de caja, alertas de inventario bajo, precios/códigos/mínimos y configuración.
 const auth = useAuthStore();
@@ -41,13 +42,16 @@ watch(pestana, (p) => sessionStorage.setItem('cb-tienda-pestana', p));
 const tiendas = ref([]);
 const todas = ref([]);
 const filtroAlertas = ref('');
-onMounted(async () => {
+async function cargarTiendas() {
   try {
     todas.value = await api.get('/ubicaciones');
     tiendas.value = todas.value.filter((u) => u.tipo === 'tienda' && u.activa);
   } catch {
     /* las pestañas muestran su propio error */
   }
+}
+onMounted(async () => {
+  await cargarTiendas();
   if (!PESTANAS.some((p) => p[0] === pestana.value)) pestana.value = 'ventas';
 });
 </script>
@@ -81,7 +85,8 @@ onMounted(async () => {
     </div>
     <InventarioTiendaTab v-else-if="pestana === 'inventario'" :ubicaciones="tiendas" />
     <template v-else-if="pestana === 'config'">
-      <PosPerfilesTienda />
+      <TiendasAdmin @cambio="cargarTiendas" />
+      <PosPerfilesTienda :key="tiendas.length" />
       <PosConfigTab />
     </template>
   </div>

@@ -196,6 +196,8 @@ const ACCIONES = {
   inventario_tienda_aumentado: 'Conteo de inventario en tienda (aumento)',
   inventario_tienda_ajustado: 'Ajuste de inventario en tienda (baja)',
   inventario_tienda_factura: 'Entrada de mercadería por factura de compra',
+  tienda_creada: 'Tienda nueva creada',
+  tienda_editada: 'Tienda editada (nombre, activada o desactivada)',
 };
 const eventos = ref([]);
 const filtro = reactive({ accion: '', texto: '' });

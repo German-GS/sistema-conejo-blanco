@@ -30,6 +30,8 @@ export type AccionBitacora =
   | 'inventario_tienda_aumentado'
   | 'inventario_tienda_ajustado'
   | 'inventario_tienda_factura'
+  | 'tienda_creada'
+  | 'tienda_editada'
   | 'empleado_eliminado'
   | 'empleados_importados'
   | 'marcas_manuales'

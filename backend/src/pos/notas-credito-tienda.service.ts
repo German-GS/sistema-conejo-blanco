@@ -84,7 +84,7 @@ export class NotasCreditoTiendaService {
       const total = redondear(lineas.reduce((a, x) => a + x.precio * x.cantidad, 0));
       const costo = redondear(lineas.reduce((a, x) => a + x.costo * x.cantidad, 0));
       const { n } = (await manager.query(`SELECT COALESCE(MAX(numero), 0)::int + 1 AS n FROM pos_notas_credito WHERE ubicacion_id = $1`, [dto.ubicacionId]))[0];
-      const codigoTienda = tiquete.numeroTexto.slice(0, 3);
+      const codigoTienda = tiquete.numeroTexto.slice(0, tiquete.numeroTexto.lastIndexOf('-')); // el código de la tienda puede tener de 2 a 6 caracteres
       const nota = manager.create(PosNotaCredito, {
         ubicacionId: dto.ubicacionId,
         numero: n,

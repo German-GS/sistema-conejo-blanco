@@ -7,6 +7,15 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.54.0 — 2 dic 2026 — Crear y administrar tiendas desde el Panel
+- **Panel de tiendas → Configuración → «Tiendas»:** lista de todas las tiendas con su código, estado, existencias, si la caja está abierta, cuántos encargados tiene y cuándo se creó. Con el permiso de gestionar el punto de venta se puede **crear una tienda nueva** (nombre y código; sugiere el siguiente libre, T02, T03…), **renombrarla** y **desactivarla o reactivarla**.
+- **El código no se cambia** una vez creada (va impreso en los tiquetes, notas de crédito y pedidos): 2 a 6 letras mayúsculas o números, y no se repite. No se puede repetir tampoco el nombre.
+- **No deja desactivar** una tienda con la caja abierta o con existencias en inventario (hay que trasladarlas o ajustarlas antes). Una tienda desactivada deja de salir en la caja, los pedidos y los accesos, pero sus ventas y su historial se conservan.
+- **Al crear una tienda aparece la lista de lo que falta** para dejarla trabajando: datos del tiquete (razón social, cédula jurídica…), el acceso del encargado (Accesos → perfil «Encargado de tienda» con esa tienda), revisar los precios y mínimos, meter la mercadería (pedido desde la bodega, entrada por factura o «▲ Subir» con motivo) y elegir la tienda la primera vez en la computadora de la caja. Cada tienda trabaja con su propio inventario, caja, libro, tiquetes y numeración (T02-000001, NC-T02-000001); los precios de tienda 1, 2 y 3 valen para todas las tiendas.
+- **Queda registrado** en Actividad («Tienda nueva creada», «Tienda editada») y en la bitácora del administrador del sistema.
+- **Arreglo:** la nota de crédito sacaba el código de la tienda con los 3 primeros caracteres del número de tiquete; ahora sirve con cualquier código de 2 a 6 caracteres.
+- **Nota técnica:** sin cambios en la base de datos; rutas nuevas `GET/POST /pos/tiendas-admin` y `PATCH /pos/tiendas-admin/:id`.
+
 ## 1.53.0 — 1 dic 2026 — Subir o bajar el inventario de una tienda desde el Panel, con registro bien visible
 - **Panel de tiendas → Inventario → Productos y precios:** cada producto tiene ahora los botones **▲ Subir** y **▼ Bajar**. Piden cuántos, y un **motivo obligatorio** (con atajos: «Conteo físico», «Mercadería recibida sin factura», «Mercadería dañada o perdida», «Corrección de un error»), y muestran cómo quedará la existencia antes de confirmar. No deja bajar más de lo que hay ni guardar sin motivo.
 - **Queda un registro obvio:** en **Actividad** de la tienda aparece «Inventario ajustado desde el Panel» (resaltado) con quién lo hizo, el producto, **SUBIÓ/BAJÓ**, la cantidad, de cuánto a cuánto quedó y el motivo; además queda en el kardex del producto (como ajuste de conteo) y en la bitácora del administrador del sistema.

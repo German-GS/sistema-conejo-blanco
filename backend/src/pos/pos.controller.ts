@@ -20,10 +20,11 @@ import { ImpresionTiendaService } from './impresion-tienda.service.js';
 import { UnidadesVentaService } from './unidades-venta.service.js';
 import { ProductosTiendaService } from './productos-tienda.service.js';
 import { AjustesTiendaService } from './ajustes-tienda.service.js';
+import { TiendasAdminService } from './tiendas-admin.service.js';
 import { ConexionTiendaService } from './conexion-tienda.service.js';
 import { Req } from '@nestjs/common';
 import type { Request } from 'express';
-import { AjustarInventarioPanelDto, CambiarUnidadesDto, CrearProductoTiendaDto, CorregirFormaPagoDto, CrearNotaCreditoPosDto, RegistrarClientePosDto, RegistrarProveedorPosDto, ActualizarPerfilTiendaDto, ActualizarPosConfigDto, AnularPosVentaDto, EstadoOrdenDto, NotaOrdenDto, RecibirTiendaDto, RevisarOrdenDto, SincronizarPosDto, SubirFotoEntradaDto } from './dto/pos.dto.js';
+import { ActualizarTiendaDto, AjustarInventarioPanelDto, CrearTiendaDto, CambiarUnidadesDto, CrearProductoTiendaDto, CorregirFormaPagoDto, CrearNotaCreditoPosDto, RegistrarClientePosDto, RegistrarProveedorPosDto, ActualizarPerfilTiendaDto, ActualizarPosConfigDto, AnularPosVentaDto, EstadoOrdenDto, NotaOrdenDto, RecibirTiendaDto, RevisarOrdenDto, SincronizarPosDto, SubirFotoEntradaDto } from './dto/pos.dto.js';
 
 @Modulo('pos')
 @Controller('pos')
@@ -41,6 +42,7 @@ export class PosController {
     private readonly unidadesVenta: UnidadesVentaService,
     private readonly productosTienda: ProductosTiendaService,
     private readonly ajustesTienda: AjustesTiendaService,
+    private readonly tiendasAdmin: TiendasAdminService,
     private readonly conexionTienda: ConexionTiendaService,
   ) {}
 
@@ -287,6 +289,28 @@ export class PosController {
   }
 
   // Datos de cada tienda para su tiquete (cédula jurídica, razón social, teléfono…).
+  // Administración de las tiendas (crear, renombrar, desactivar).
+  @Get('tiendas-admin')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions(Permiso.POS_VER)
+  listarTiendasAdmin() {
+    return this.tiendasAdmin.listar();
+  }
+
+  @Post('tiendas-admin')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions(Permiso.POS_GESTIONAR)
+  crearTienda(@Body() dto: CrearTiendaDto, @CurrentUser() usuario: UsuarioAutenticado) {
+    return this.tiendasAdmin.crear(usuario, dto);
+  }
+
+  @Patch('tiendas-admin/:id')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions(Permiso.POS_GESTIONAR)
+  actualizarTienda(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ActualizarTiendaDto, @CurrentUser() usuario: UsuarioAutenticado) {
+    return this.tiendasAdmin.actualizar(usuario, id, dto);
+  }
+
   @Get('tiendas-perfil')
   @UseGuards(PermissionsGuard)
   @RequirePermissions(Permiso.POS_VER)

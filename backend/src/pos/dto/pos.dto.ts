@@ -1,5 +1,5 @@
-import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min, MinLength, ValidateNested } from 'class-validator';
 import { MEDIOS_POS } from '../pos-pago.entity.js';
 import { UNIDADES_VENTA } from '../../catalogo/unidades-venta.js';
 import { LISTAS_PRECIO } from '../precios-pos.js';
@@ -579,6 +579,32 @@ export class AjustarInventarioPanelDto {
   @MinLength(5, { message: 'Escriba el motivo del ajuste (al menos 5 letras).' })
   @MaxLength(250)
   motivo: string;
+}
+
+// Crear una tienda nueva desde el Panel: nombre y código (2 a 6 letras mayúsculas o números, p. ej. T02).
+export class CrearTiendaDto {
+  @IsString()
+  @MinLength(3, { message: 'Escriba el nombre de la tienda (al menos 3 letras).' })
+  @MaxLength(120)
+  nombre: string;
+
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
+  @IsString()
+  @Matches(/^[A-Z0-9]{2,6}$/, { message: 'El código debe tener de 2 a 6 letras mayúsculas o números, por ejemplo T02.' })
+  codigo: string;
+}
+
+// Renombrar, desactivar o reactivar una tienda (el código no se cambia).
+export class ActualizarTiendaDto {
+  @IsOptional()
+  @IsString()
+  @MinLength(3, { message: 'Escriba el nombre de la tienda (al menos 3 letras).' })
+  @MaxLength(120)
+  nombre?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  activa?: boolean;
 }
 
 export class AnularPosVentaDto {
