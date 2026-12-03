@@ -55,12 +55,13 @@ async function cargar() {
               precio2: v.precioTienda2 ?? '',
               precio3: v.precioTienda3 ?? '',
               aplicaPromo: !!v.aplicaPromo,
+              promoMinimo: Number(v.promoMinimo ?? 3),
               aplicaMayorista: !!v.aplicaMayorista,
               rebajoMaxPct: Number(v.rebajoMaxPct ?? 0),
               codigoBarras: v.codigoBarras ?? '',
               stock: s?.cantidad ?? 0,
               minimo: s?.stockMinimo ?? 0,
-              orig: { unidad: unidadValida(v.unidadVenta), precioTienda: v.precioTienda ?? '', precio2: v.precioTienda2 ?? '', precio3: v.precioTienda3 ?? '', aplicaPromo: !!v.aplicaPromo, aplicaMayorista: !!v.aplicaMayorista, codigoBarras: v.codigoBarras ?? '', minimo: s?.stockMinimo ?? 0, rebajoMaxPct: Number(v.rebajoMaxPct ?? 0) },
+              orig: { promoMinimo: Number(v.promoMinimo ?? 3), unidad: unidadValida(v.unidadVenta), precioTienda: v.precioTienda ?? '', precio2: v.precioTienda2 ?? '', precio3: v.precioTienda3 ?? '', aplicaPromo: !!v.aplicaPromo, aplicaMayorista: !!v.aplicaMayorista, codigoBarras: v.codigoBarras ?? '', minimo: s?.stockMinimo ?? 0, rebajoMaxPct: Number(v.rebajoMaxPct ?? 0) },
             };
           }),
       )
@@ -112,10 +113,14 @@ const cambioMinimo = (f) => Number(f.minimo || 0) !== Number(f.orig.minimo || 0)
 const cambioRebajo = (f) => Number(f.rebajoMaxPct) !== Number(f.orig.rebajoMaxPct);
 const cambioPrecio2 = (f) => String(f.precio2 ?? '') !== String(f.orig.precio2 ?? '');
 const cambioPrecio3 = (f) => String(f.precio3 ?? '') !== String(f.orig.precio3 ?? '');
+const cambioPromoMin = (f) => Number(f.promoMinimo) !== Number(f.orig.promoMinimo);
 const cambioUnidad = (f) => f.unidad !== f.orig.unidad;
 const cambioMarcas = (f) => f.aplicaPromo !== f.orig.aplicaPromo || f.aplicaMayorista !== f.orig.aplicaMayorista;
 // Cambios que se guardan en la variante (precios, marcas, rebajo, unidad de venta y código de barras).
-const cambioVariante = (f) => cambioUnidad(f) || cambioPrecio(f) || cambioCodigo(f) || cambioRebajo(f) || cambioPrecio2(f) || cambioPrecio3(f) || cambioMarcas(f);
+const cambioVariante = (f) => cambioUnidad(f) || cambioPrecio(f) || cambioCodigo(f) || cambioRebajo(f) || cambioPrecio2(f) || cambioPrecio3(f) || cambioPromoMin(f) || cambioMarcas(f);
+// Con el catálogo de la fábrica son más de mil filas: se dibujan las primeras 300 que coinciden y el resto se alcanza con Buscar o los filtros.
+const LIMITE_FILAS = 300;
+const mostradas = computed(() => visibles.value.slice(0, LIMITE_FILAS));
 const sucias = computed(() => filas.value.filter((f) => cambioVariante(f) || cambioMinimo(f)));
 const sinPrecio = computed(() => filas.value.filter((f) => !f.precioTienda).length);
 
@@ -171,6 +176,7 @@ async function guardar() {
       if (cambioPrecio(f)) cuerpo.precioTienda = f.precioTienda === '' ? null : Number(f.precioTienda);
       if (cambioPrecio2(f)) cuerpo.precioTienda2 = f.precio2 === '' ? null : Number(f.precio2);
       if (cambioPrecio3(f)) cuerpo.precioTienda3 = f.precio3 === '' ? null : Number(f.precio3);
+      if (cambioPromoMin(f)) cuerpo.promoMinimo = Math.max(2, Math.trunc(Number(f.promoMinimo) || 3));
       if (cambioMarcas(f)) {
         cuerpo.aplicaPromo = !!f.aplicaPromo;
         cuerpo.aplicaMayorista = !!f.aplicaMayorista;
@@ -183,6 +189,7 @@ async function guardar() {
         f.orig.precioTienda = f.precioTienda;
         f.orig.precio2 = f.precio2;
         f.orig.precio3 = f.precio3;
+        f.orig.promoMinimo = Number(f.promoMinimo);
         f.orig.aplicaPromo = f.aplicaPromo;
         f.orig.aplicaMayorista = f.aplicaMayorista;
         f.orig.codigoBarras = f.codigoBarras;
@@ -241,9 +248,9 @@ async function guardar() {
     <Cargando v-if="cargando" texto="Cargando…" compacto />
     <div class="tabla-fija">
       <table class="w-full min-w-[88rem] text-sm">
-        <thead><tr class="border-b border-slate-200 text-left text-xs text-slate-500"><th class="py-1 pr-2">Producto</th><th class="py-1 pr-2">Color</th><th class="py-1 pr-2">Unidad</th><th class="py-1 pr-2 text-right">Mayoreo</th><th class="py-1 pr-2">Precio tienda</th><th class="py-1 pr-2" title="Precio 2: se cobra a los pares del mismo código desde el mínimo de promoción (solo si el producto entra en la promoción).">Precio 2 (promo)</th><th class="py-1 pr-2" title="Precio 3: se cobra a clientes mayoristas, a cualquier cantidad (solo si el producto entra en precio mayorista).">Precio 3 (mayorista)</th><th class="py-1 pr-2">Promo</th><th class="py-1 pr-2">Mayorista</th><th class="py-1 pr-2" title="Porcentaje máximo que la caja puede rebajar este producto (0 = no se rebaja). Nunca se vende por debajo del costo.">Rebajo máx. %</th><th class="py-1 pr-2">Código de barras</th><th class="py-1 pr-2 text-right">Existencia</th><th class="py-1 pr-2">Inventario</th><th class="py-1">Mínimo</th></tr></thead>
+        <thead><tr class="border-b border-slate-200 text-left text-xs text-slate-500"><th class="py-1 pr-2">Producto</th><th class="py-1 pr-2">Color</th><th class="py-1 pr-2">Unidad</th><th class="py-1 pr-2 text-right">Mayoreo</th><th class="py-1 pr-2">Precio tienda</th><th class="py-1 pr-2" title="Precio 2: se cobra a los pares del mismo código desde el mínimo de promoción (solo si el producto entra en la promoción).">Precio 2 (promo)</th><th class="py-1 pr-2" title="Precio 3: se cobra a clientes mayoristas, a cualquier cantidad (solo si el producto entra en precio mayorista).">Precio 3 (mayorista)</th><th class="py-1 pr-2" title="Desde cuántas unidades del mismo código se cobra el precio 2 (promoción): 3, 6 u otra cantidad.">Promo desde</th><th class="py-1 pr-2">Promo</th><th class="py-1 pr-2">Mayorista</th><th class="py-1 pr-2" title="Porcentaje máximo que la caja puede rebajar este producto (0 = no se rebaja). Nunca se vende por debajo del costo.">Rebajo máx. %</th><th class="py-1 pr-2">Código de barras</th><th class="py-1 pr-2 text-right">Existencia</th><th class="py-1 pr-2">Inventario</th><th class="py-1">Mínimo</th></tr></thead>
         <tbody>
-          <tr v-for="f in visibles" :key="f.varianteId" class="border-b border-slate-100">
+          <tr v-for="f in mostradas" :key="f.varianteId" class="border-b border-slate-100">
             <td class="py-1 pr-2"><span class="font-medium text-slate-800">{{ f.codigo }}</span><span class="block text-xs text-slate-500">{{ f.nombre }}</span></td>
             <td class="py-1 pr-2">{{ f.color }}</td>
             <td class="py-1 pr-2"><select v-model="f.unidad" class="input !w-28" :class="cambioUnidad(f) ? '!border-blue-500' : ''" :aria-label="`Unidad de venta: ${f.codigo} ${f.color}`"><option v-for="u in UNIDADES" :key="u.valor" :value="u.valor">{{ u.etiqueta }}</option></select></td>
@@ -251,6 +258,7 @@ async function guardar() {
             <td class="py-1 pr-2"><input v-model="f.precioTienda" type="number" min="0" step="0.01" class="input !w-28" :class="cambioPrecio(f) ? '!border-blue-500' : ''" /></td>
             <td class="py-1 pr-2"><input v-model="f.precio2" type="number" min="0" step="0.01" class="input !w-28" :class="cambioPrecio2(f) ? '!border-blue-500' : ''" :aria-label="`Precio 2 (promo): ${f.codigo} ${f.color}`" /></td>
             <td class="py-1 pr-2"><input v-model="f.precio3" type="number" min="0" step="0.01" class="input !w-28" :class="cambioPrecio3(f) ? '!border-blue-500' : ''" :aria-label="`Precio 3 (mayorista): ${f.codigo} ${f.color}`" /></td>
+            <td class="py-1 pr-2"><input v-model="f.promoMinimo" type="number" min="2" max="48" step="1" class="input !w-20" :class="cambioPromoMin(f) ? '!border-blue-500' : ''" :aria-label="`Promoción desde cuántas unidades: ${f.codigo} ${f.color}`" /></td>
             <td class="py-1 pr-2 text-center"><input v-model="f.aplicaPromo" type="checkbox" class="size-4" :aria-label="`Entra en promoción: ${f.codigo} ${f.color}`" /></td>
             <td class="py-1 pr-2 text-center"><input v-model="f.aplicaMayorista" type="checkbox" class="size-4" :aria-label="`Entra en precio mayorista: ${f.codigo} ${f.color}`" /></td>
             <td class="py-1 pr-2"><input v-model="f.rebajoMaxPct" type="number" min="0" max="100" step="1" class="input !w-20" :class="cambioRebajo(f) ? '!border-blue-500' : ''" :aria-label="`Rebajo máximo %: ${f.codigo} ${f.color}`" /></td>
@@ -262,7 +270,8 @@ async function guardar() {
             </td>
             <td class="py-1"><input v-model="f.minimo" type="number" min="0" step="1" class="input !w-20" :class="cambioMinimo(f) ? '!border-blue-500' : ''" /></td>
           </tr>
-          <tr v-if="!visibles.length && !cargando"><td colspan="14" class="py-3 text-slate-500">No hay productos con ese filtro.</td></tr>
+          <tr v-if="visibles.length > LIMITE_FILAS"><td colspan="15" class="py-2 text-sm font-semibold text-amber-700">Se muestran {{ LIMITE_FILAS }} de {{ visibles.length }} productos: use «Buscar» o los filtros para ver el resto.</td></tr>
+          <tr v-if="!visibles.length && !cargando"><td colspan="15" class="py-3 text-slate-500">No hay productos con ese filtro.</td></tr>
         </tbody>
       </table>
     </div>

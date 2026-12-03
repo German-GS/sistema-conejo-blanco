@@ -6,6 +6,7 @@ import { Usuario } from '../usuarios/usuario.entity.js';
 import { ActividadTiendaService } from '../actividad-tienda/actividad-tienda.service.js';
 import { ProductoEdicion } from '../catalogo/producto-edicion.entity.js';
 import { esUnidadVenta } from '../catalogo/unidades-venta.js';
+import { claveCodigo, prefijoDeLetras, prefijosReservados } from '../catalogo/prefijos-fabrica.js';
 import type { CrearProductoTiendaDto } from './dto/pos.dto.js';
 
 const cent = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -23,7 +24,7 @@ export class ProductosTiendaService {
   async crear(
     usuario: { id: string; rol: string; permisos?: Set<Permiso> },
     dto: CrearProductoTiendaDto,
-  ): Promise<{ productoId: string; varianteId: string; codigo: string; color: string }> {
+  ): Promise<{ productoId: string; varianteId: string; codigo: string; color: string; promoMinimo: number }> {
     if (!usuario.permisos?.has(Permiso.POS_INVENTARIO)) throw new ForbiddenException('Su cuenta no tiene permiso para cambiar el inventario de la tienda.');
     if (usuario.rol === Rol.ENCARGADO_TIENDA) {
       const u = await this.dataSource.getRepository(Usuario).findOne({ where: { id: usuario.id }, select: { id: true, ubicacionId: true } });
@@ -42,9 +43,22 @@ export class ProductosTiendaService {
     if (!esUnidadVenta(dto.unidad)) throw new BadRequestException('La unidad de venta debe ser par, pieza, juego, paquete o docena.');
     const precio = cent(Number(dto.precio));
     if (!(precio > 0)) throw new BadRequestException('El precio de venta debe ser mayor que cero.');
+    const precio2 = dto.precio2 ? cent(Number(dto.precio2)) : null;
+    const precio3 = dto.precio3 ? cent(Number(dto.precio3)) : null;
+    if (precio2 !== null && precio2 > precio) throw new BadRequestException('El precio 2 (promoción) no puede ser mayor que el precio 1 (detalle).');
+    if (precio3 !== null && precio3 > precio) throw new BadRequestException('El precio 3 (mayorista) no puede ser mayor que el precio 1 (detalle).');
+    const promoDesde = dto.promoDesde ?? 3;
+    // Los códigos de la fábrica (y sus letras) están reservados: aquí solo se crean productos propios de la tienda.
+    const prefijo = prefijoDeLetras(codigo);
+    if (prefijo) {
+      const reservados = await prefijosReservados((sql) => this.dataSource.query(sql));
+      if (reservados.includes(prefijo)) {
+        throw new BadRequestException(`El código «${codigo}» empieza con las letras ${prefijo}, que usa la fábrica. Para un producto propio de la tienda use otras letras o solo números. Letras de la fábrica: ${reservados.join(', ')}.`);
+      }
+    }
 
     const resultado = await this.dataSource.transaction(async (manager) => {
-      const [repetido] = await manager.query(`SELECT codigo, nombre FROM productos WHERE lower(codigo) = lower($1) LIMIT 1`, [codigo]);
+      const [repetido] = await manager.query(`SELECT codigo, nombre FROM productos WHERE regexp_replace(upper(codigo), '[\\s\\-_.]+', '', 'g') = $1 LIMIT 1`, [claveCodigo(codigo)]);
       if (repetido) throw new BadRequestException(`Ya existe un producto con el código ${repetido.codigo} (${repetido.nombre}). Búsquelo en la lista y úselo en la factura.`);
       // El lector de la caja busca por código de barras: aquí el código del producto hace de código de barras (como los demás productos de la tienda).
       const [barras] = await manager.query(`SELECT p.codigo FROM variantes_producto v JOIN productos p ON p.id = v.producto_id WHERE v.codigo_barras = $1 LIMIT 1`, [codigo]);
@@ -54,17 +68,18 @@ export class ProductosTiendaService {
         [codigo, nombre.slice(0, 160), dto.ubicacionId],
       );
       const [v] = await manager.query(
-        `INSERT INTO variantes_producto (producto_id, color, precio_por_par, precio_tienda, unidad_venta, codigo_barras) VALUES ($1, $2, $3, $3, $4, $5) RETURNING id`,
-        [p.id, color.slice(0, 60), precio.toFixed(2), dto.unidad, codigo],
+        `INSERT INTO variantes_producto (producto_id, color, precio_por_par, precio_tienda, precio_tienda_2, precio_tienda_3, aplica_promo, aplica_mayorista, promo_minimo, unidad_venta, codigo_barras)
+         VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+        [p.id, color.slice(0, 60), precio.toFixed(2), precio2?.toFixed(2) ?? null, precio3?.toFixed(2) ?? null, precio2 !== null, precio3 !== null, promoDesde, dto.unidad, codigo],
       );
       await manager.save(
         manager.create(ProductoEdicion, {
           productoId: p.id,
           usuarioId: usuario.id,
-          cambios: [`Producto exclusivo de tienda creado desde la caja de ${tienda.nombre}: ${codigo} — ${nombre} (${color}), precio ${precio.toFixed(2)}, unidad ${dto.unidad}${dto.referencia?.trim() ? `. Factura: ${dto.referencia.trim()}` : ''}`],
+          cambios: [`Producto exclusivo de tienda creado desde la caja de ${tienda.nombre}: ${codigo} — ${nombre} (${color}), precio ${precio.toFixed(2)}${precio2 !== null ? ` / promoción ${precio2.toFixed(2)} desde ${promoDesde}` : ''}${precio3 !== null ? ` / mayorista ${precio3.toFixed(2)}` : ''}, unidad ${dto.unidad}${dto.referencia?.trim() ? `. Factura: ${dto.referencia.trim()}` : ''}`],
         }),
       );
-      return { productoId: p.id as string, varianteId: v.id as string, codigo, color };
+      return { productoId: p.id as string, varianteId: v.id as string, codigo, color, promoMinimo: promoDesde };
     });
 
     await this.actividad.registrarPanel({

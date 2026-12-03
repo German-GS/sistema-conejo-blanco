@@ -337,7 +337,7 @@ const clientesCoinciden = computed(() => {
 });
 const minimoPromo = computed(() => pos.catalogo?.promoMinimoPares ?? PROMO_MINIMO_PARES_POR_DEFECTO);
 // Los datos de precio de una línea, con el mismo formato que usa precios-pos.js.
-const datosPrecio = (l) => ({ precio: l.precioTienda, precio2: l.precio2, precio3: l.precio3, aplicaPromo: l.aplicaPromo, aplicaMayorista: l.aplicaMayorista });
+const datosPrecio = (l) => ({ precio: l.precioTienda, precio2: l.precio2, precio3: l.precio3, aplicaPromo: l.aplicaPromo, aplicaMayorista: l.aplicaMayorista, promoMinimo: l.promoMinimo });
 // Un código agrupa todos sus colores. Con un catálogo viejo (sin productoId) se usa el código.
 const claveCodigo = (l) => l.productoId ?? l.codigo;
 const puedeLista = (l) => (l.aplicaPromo && l.precio2 != null) || (l.aplicaMayorista && l.precio3 != null);
@@ -412,7 +412,7 @@ function limpiarTiquete() {
 function faltanParaPromo(l) {
   if (!l.aplicaPromo || l.precio2 == null || l.lista !== 'detalle' || l.normal) return 0;
   const pares = carrito.value.filter((x) => claveCodigo(x) === claveCodigo(l)).reduce((a, x) => a + x.cantidad, 0);
-  return Math.max(0, minimoPromo.value - pares);
+  return Math.max(0, (l.promoMinimo > 0 ? l.promoMinimo : minimoPromo.value) - pares);
 }
 
 function agregar(v) {
@@ -421,7 +421,7 @@ function agregar(v) {
   if (existente) existente.cantidad += 1;
   else {
     if (carrito.value.length && carrito.value.some((l) => !!l.prueba !== !!v.prueba)) return avisar('No se pueden mezclar productos de PRUEBA con productos reales en el mismo tiquete. Termine o borre el tiquete actual.');
-    carrito.value.push({ varianteId: v.varianteId, productoId: v.productoId, codigo: v.codigo, nombre: v.nombre, color: v.color, precio: v.precio, precioTienda: v.precio, precio2: v.precio2 ?? null, precio3: v.precio3 ?? null, aplicaPromo: !!v.aplicaPromo, aplicaMayorista: !!v.aplicaMayorista, lista: 'detalle', normal: false, piso: Number(v.piso) || 0, rebajoMaxPct: Number(v.rebajoMaxPct) || 0, rebaja: 0, cantidad: 1, prueba: !!v.prueba });
+    carrito.value.push({ varianteId: v.varianteId, productoId: v.productoId, codigo: v.codigo, nombre: v.nombre, color: v.color, precio: v.precio, precioTienda: v.precio, precio2: v.precio2 ?? null, precio3: v.precio3 ?? null, aplicaPromo: !!v.aplicaPromo, aplicaMayorista: !!v.aplicaMayorista, promoMinimo: v.promoMinimo ?? null, lista: 'detalle', normal: false, piso: Number(v.piso) || 0, rebajoMaxPct: Number(v.rebajoMaxPct) || 0, rebaja: 0, cantidad: 1, prueba: !!v.prueba });
   }
   recalcular();
   if (stockDe(v.varianteId) - (carrito.value.find((l) => l.varianteId === v.varianteId)?.cantidad ?? 0) < 0) avisar(`${v.codigo} ${v.color}: según el sistema no hay existencias suficientes. Puede venderlo igual y revisar el conteo después.`);
@@ -1274,7 +1274,7 @@ watch(
               <span v-if="l.lista !== 'detalle'" class="ml-1 rounded-full bg-violet-100 px-2 text-xs font-bold text-violet-800">{{ NOMBRE_LISTA[l.lista] }}</span>
               <span v-else-if="l.rebaja > 0" class="ml-1 rounded-full bg-violet-100 px-2 text-xs font-bold text-violet-800">rebajado {{ l.rebaja }} %</span>
               <span v-else-if="l.normal" class="text-xs">· precio normal (a pedido)</span>
-              <span v-else-if="faltanParaPromo(l)" class="text-xs">· promoción desde {{ minimoPromo }} unidades del mismo código (faltan {{ faltanParaPromo(l) }})</span>
+              <span v-else-if="faltanParaPromo(l)" class="text-xs">· promoción desde {{ l.promoMinimo > 0 ? l.promoMinimo : minimoPromo }} unidades del mismo código (faltan {{ faltanParaPromo(l) }})</span>
               <span v-else-if="!l.rebajoMaxPct" class="text-xs">· sin rebaja</span>
               <span v-else class="text-xs">· rebaja hasta {{ l.rebajoMaxPct }} %</span>
             </p>

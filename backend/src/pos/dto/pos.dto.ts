@@ -555,6 +555,26 @@ export class CrearProductoTiendaDto {
   @Max(9_999_999)
   precio: number;
 
+  // Precio 2 (promoción) y precio 3 (mayorista), opcionales. Si se anotan, el producto entra en la promoción y en el mayoreo.
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(1)
+  @Max(9_999_999)
+  precio2?: number;
+
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(1)
+  @Max(9_999_999)
+  precio3?: number;
+
+  // Desde cuántas unidades del mismo código se cobra el precio 2: 3 por defecto, 6 u otra cantidad.
+  @IsOptional()
+  @IsInt({ message: 'La promoción debe empezar en un número entero de unidades.' })
+  @Min(2, { message: 'La promoción empieza como mínimo en 2 unidades.' })
+  @Max(48)
+  promoDesde?: number;
+
   // Proveedor y número de la factura en la que llegó (queda anotado en el historial del producto y en Actividad).
   @IsOptional()
   @IsString()

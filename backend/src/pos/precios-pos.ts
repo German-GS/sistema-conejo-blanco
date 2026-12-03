@@ -21,6 +21,7 @@ export interface PreciosVariante {
   precioTienda3: number | null; // precio 3 (mayorista)
   aplicaPromo: boolean;
   aplicaMayorista: boolean;
+  promoMinimo?: number; // desde cuántas unidades del mismo código aplica la promoción (por defecto PROMO_MINIMO_PARES)
 }
 
 // Precio de la lista pedida para una variante. null si esa lista no aplica a ese producto.
@@ -34,7 +35,7 @@ export function precioDeLista(v: PreciosVariante, lista: ListaPrecio, clienteMay
 export function listaEsperada(v: PreciosVariante, paresDelCodigo: number, clienteMayorista: boolean, precioNormal: boolean): ListaPrecio {
   if (precioNormal) return 'detalle';
   if (precioDeLista(v, 'mayorista', clienteMayorista) !== null) return 'mayorista';
-  if (paresDelCodigo >= PROMO_MINIMO_PARES && precioDeLista(v, 'promo', clienteMayorista) !== null) return 'promo';
+  if (paresDelCodigo >= (v.promoMinimo ?? PROMO_MINIMO_PARES) && precioDeLista(v, 'promo', clienteMayorista) !== null) return 'promo';
   return 'detalle';
 }
 

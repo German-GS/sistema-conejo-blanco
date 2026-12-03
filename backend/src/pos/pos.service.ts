@@ -33,6 +33,7 @@ import { CUENTA_TIENDA, type LineaTienda } from './libro-tienda/cuentas-tienda.j
 import { ActividadTiendaService } from '../actividad-tienda/actividad-tienda.service.js';
 import { redondear } from '../common/utils/dinero.util.js';
 import { Cliente } from '../clientes/cliente.entity.js';
+import { prefijosReservados } from '../catalogo/prefijos-fabrica.js';
 import { PROMO_MINIMO_PARES, type ListaPrecio, type PreciosVariante, pisoRebajo, precioDeLista } from './precios-pos.js';
 import { hoyISO } from '../common/utils/fecha.util.js';
 import { aplicarCambiosFormaPago } from './forma-pago.util.js';
@@ -53,6 +54,7 @@ const aPrecios = (v: VarianteProducto): PreciosVariante => ({
   precioTienda3: v.precioTienda3 === null ? null : Number(v.precioTienda3),
   aplicaPromo: v.aplicaPromo,
   aplicaMayorista: v.aplicaMayorista,
+  promoMinimo: v.promoMinimo,
 });
 
 export interface ResultadoVentaSync {
@@ -254,7 +256,7 @@ export class PosService {
     const [variantes, ultimo, clientes, cfg, ultimaOrden, recientes] = await Promise.all([
       this.dataSource.query(
         `SELECT v.id AS "varianteId", p.id AS "productoId", p.codigo, p.nombre, v.color, v.precio_tienda::float8 AS precio, v.precio_tienda_2::float8 AS precio2, v.precio_tienda_3::float8 AS precio3,
-                v.aplica_promo AS "aplicaPromo", v.aplica_mayorista AS "aplicaMayorista", v.unidad_venta AS unidad, COALESCE(v.codigo_barras, ov.codigo_barras) AS "codigoBarras",
+                v.aplica_promo AS "aplicaPromo", v.aplica_mayorista AS "aplicaMayorista", v.promo_minimo AS "promoMinimo", v.unidad_venta AS unidad, COALESCE(v.codigo_barras, ov.codigo_barras) AS "codigoBarras",
                 p.descripcion, (SELECT f.url FROM producto_fotos f WHERE f.producto_id = p.id ORDER BY f.creado_en LIMIT 1) AS foto,
                 p.es_prueba AS prueba, (p.ubicacion_exclusiva_id IS NOT NULL) AS exclusivo, v.rebajo_max_pct AS "rebajoMaxPct", CEIL(COALESCE(s.costo_promedio, v.costo, 0))::float8 AS piso, COALESCE(s.cantidad, 0)::int AS stock, COALESCE(s.stock_minimo, 0)::int AS minimo,
                 COALESCE((SELECT SUM(sb.cantidad) FROM stock_ubicaciones sb JOIN ubicaciones ub ON ub.id = sb.ubicacion_id WHERE sb.variante_id = v.id AND ub.tipo = 'bodega_distribucion' AND ub.activa), 0)::int AS bodega
@@ -283,6 +285,7 @@ export class PosService {
       ultimoNumeroOrden: ultimaOrden[0].n,
       ordenesRecientes: recientes,
       promoMinimoPares: PROMO_MINIMO_PARES,
+      prefijosFabrica: await prefijosReservados((sql) => this.dataSource.query(sql)),
       clientes,
       // Notas de crédito de la tienda con saldo (para cobrarlas también sin internet).
       notasCredito: await this.dataSource.query(`SELECT codigo, saldo::float8 AS saldo FROM pos_notas_credito WHERE ubicacion_id = $1 AND saldo > 0 ORDER BY numero`, [ubicacionId]),
@@ -515,7 +518,7 @@ export class PosService {
         const precioLista = precioDeLista(aPrecios(x.variante), x.lista, clienteMayorista);
         const nombreLista = x.lista === 'promo' ? 'promoción (precio 2)' : 'mayorista (precio 3)';
         if (precioLista === null) alertasLista.push(`${etiqueta}: ${nombreLista} sin derecho (producto o cliente)`);
-        else if (x.lista === 'promo' && (paresPorCodigo.get(x.variante.productoId) ?? 0) < PROMO_MINIMO_PARES) alertasLista.push(`${etiqueta}: promoción con menos de ${PROMO_MINIMO_PARES} pares`);
+        else if (x.lista === 'promo' && (paresPorCodigo.get(x.variante.productoId) ?? 0) < (x.variante.promoMinimo ?? PROMO_MINIMO_PARES)) alertasLista.push(`${etiqueta}: promoción con menos de ${x.variante.promoMinimo ?? PROMO_MINIMO_PARES} unidades`);
         else if (Math.abs(precioLista - cobrado) > 0.001) alertasLista.push(`${etiqueta}: cobrado ₡${cobrado} y la ${nombreLista} es ₡${precioLista}`);
         continue;
       }
