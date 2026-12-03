@@ -59,6 +59,15 @@ export function errorDePrecios(precios: PreciosNuevos, costo: number | null): st
   return null;
 }
 
+// Un precio 2 (promoción) o 3 (mayorista) solo se cobra si el producto está marcado para esa lista. Al anotar por primera vez uno de esos
+// precios (el producto no lo tenía) se marca solo; si ya tenía precio y alguien lo había desmarcado a propósito, no se toca.
+export function marcasPorPreciosNuevos(antes: { precioTienda2: string | null; precioTienda3: string | null } | null | undefined, precios: PreciosNuevos): { aplicaPromo?: true; aplicaMayorista?: true } {
+  const marcas: { aplicaPromo?: true; aplicaMayorista?: true } = {};
+  if (precios.p2 !== undefined && (antes?.precioTienda2 ?? null) === null) marcas.aplicaPromo = true;
+  if (precios.p3 !== undefined && (antes?.precioTienda3 ?? null) === null) marcas.aplicaMayorista = true;
+  return marcas;
+}
+
 // Entradas de mercadería a la tienda por factura de compra: suben el inventario y quedan en el kardex y en la bitácora.
 // No generan asiento contable, no tocan bancos ni el cierre de caja.
 @Injectable()
@@ -185,8 +194,9 @@ export class EntradasFacturaService {
           const constancia: Partial<EntradaFacturaTiendaLinea> = {};
           const stock = await manager.findOne(StockUbicacion, { where: { ubicacionId: tienda.id, varianteId: l.varianteId }, lock: { mode: 'pessimistic_write' } });
           if (stock) constancia.existenciaAntes = Math.max(stock.cantidad - l.cantidad, 0);
+          let variante: VarianteProducto | null = null;
           if (costo !== undefined || hayPrecios) {
-            const variante = await manager.findOne(VarianteProducto, { where: { id: l.varianteId }, select: { id: true, costo: true, precioTienda: true, precioTienda2: true, precioTienda3: true } });
+            variante = await manager.findOne(VarianteProducto, { where: { id: l.varianteId }, select: { id: true, costo: true, precioTienda: true, precioTienda2: true, precioTienda3: true } });
             constancia.precio1Antes = variante?.precioTienda ?? null;
             constancia.precio2Antes = variante?.precioTienda2 ?? null;
             constancia.precio3Antes = variante?.precioTienda3 ?? null;
@@ -203,7 +213,7 @@ export class EntradasFacturaService {
           if (hayPrecios) {
             const error = errorDePrecios(precios, costoEfectivo);
             if (error) throw new Error(`${l.codigo} ${l.color}: ${error}`);
-            const cambios: Partial<Pick<VarianteProducto, 'precioTienda' | 'precioTienda2' | 'precioTienda3'>> = {};
+            const cambios: Partial<Pick<VarianteProducto, 'precioTienda' | 'precioTienda2' | 'precioTienda3' | 'aplicaPromo' | 'aplicaMayorista'>> = { ...marcasPorPreciosNuevos(variante, precios) };
             if (precios.p1 !== undefined) cambios.precioTienda = precios.p1.toFixed(2);
             if (precios.p2 !== undefined) cambios.precioTienda2 = precios.p2.toFixed(2);
             if (precios.p3 !== undefined) cambios.precioTienda3 = precios.p3.toFixed(2);

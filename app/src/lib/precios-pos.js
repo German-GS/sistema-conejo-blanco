@@ -15,7 +15,8 @@ export function precioDeLista(v, lista, clienteMayorista) {
 export function listaEsperada(v, paresDelCodigo, clienteMayorista, precioNormal, minimoPares = PROMO_MINIMO_PARES_POR_DEFECTO) {
   if (precioNormal) return 'detalle';
   if (precioDeLista(v, 'mayorista', clienteMayorista) !== null) return 'mayorista';
-  if (paresDelCodigo >= minimoPares && precioDeLista(v, 'promo', clienteMayorista) !== null) return 'promo';
+  const minimo = Number(v.promoMinimo) > 0 ? Number(v.promoMinimo) : minimoPares; // cada producto puede tener su propio mínimo (3, 6…)
+  if (paresDelCodigo >= minimo && precioDeLista(v, 'promo', clienteMayorista) !== null) return 'promo';
   return 'detalle';
 }
 
