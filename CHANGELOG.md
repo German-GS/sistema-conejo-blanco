@@ -7,6 +7,10 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.56.1 — 3 dic 2026 — Campos de pares y docenas más anchos en la entrada por factura
+- **Los campos «Pares» y «o docenas» de cada producto se ensancharon** y tienen la letra más grande: en la computadora de la tienda se cortaban los números de 3 cifras («12C» en vez de 120).
+- **Nota técnica:** solo diseño de la pantalla; sin cambios en el servidor ni en la base de datos.
+
 ## 1.56.0 — 3 dic 2026 — Entrada por factura rediseñada: se copia lo que dice el papel y la caja hace las cuentas del IVA
 - **Por qué:** la gente se equivocaba con el monto: anotaba el «Total a pagar» (con IVA) donde se pide el total sin IVA, o sacaba el costo sin IVA a mano restando el 13 % (× 0,87) en vez de dividiendo entre 1,13, y la factura no cuadraba por unos pocos colones.
 - **Tres pasos en la pantalla:** «1 · La factura» (proveedor, número, fecha, cómo trae los precios el papel y el total), «2 · Los productos» y «3 · Revisar antes de registrar».

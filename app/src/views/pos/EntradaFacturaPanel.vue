@@ -440,10 +440,10 @@ onMounted(() => {
           <div class="flex flex-wrap items-end gap-2">
             <span class="min-w-[9rem] flex-1 font-bold">{{ etiqueta(l) }}<span class="block text-xs font-normal text-slate-500">{{ l.nombre }}</span></span>
             <label class="flex flex-col text-xs font-semibold capitalize text-slate-500">{{ nombreUnidad(l.unidad, 2) }}
-              <input v-model="l.cantidad" type="number" min="1" step="1" inputmode="numeric" class="input !min-h-10 w-20 text-right text-lg font-extrabold" :aria-label="`Cantidad de ${etiqueta(l)}`" @input="l.docenas = ''" />
+              <input v-model="l.cantidad" type="number" min="1" step="1" inputmode="numeric" class="input !min-h-10 w-28 text-right text-lg font-extrabold" :aria-label="`Cantidad de ${etiqueta(l)}`" @input="l.docenas = ''" />
             </label>
             <label class="flex flex-col text-xs font-semibold text-slate-500">o docenas
-              <input :value="l.docenas" type="number" min="0" step="1" inputmode="numeric" class="input !min-h-10 w-16 text-right font-bold" :aria-label="`Docenas de ${etiqueta(l)}`" @input="alDocenas(l, $event)" />
+              <input :value="l.docenas" type="number" min="0" step="1" inputmode="numeric" class="input !min-h-10 w-24 text-right text-lg font-bold" :aria-label="`Docenas de ${etiqueta(l)}`" @input="alDocenas(l, $event)" />
             </label>
             <button type="button" class="px-2 text-xl text-red-600" :aria-label="`Quitar ${etiqueta(l)}`" @click="lineas.splice(i, 1)">×</button>
           </div>
