@@ -323,9 +323,6 @@ export class CatalogoService {
     if (dto.aplicaPromo !== undefined && dto.aplicaPromo !== variante.aplicaPromo) {
       cambiosTienda.push(`entra en la promoción (precio 2): ${variante.aplicaPromo ? 'sí → no' : 'no → sí'}`);
     }
-    if (dto.promoMinimo !== undefined && dto.promoMinimo !== variante.promoMinimo) {
-      cambiosTienda.push(`la promoción (precio 2) empieza desde: ${variante.promoMinimo} → ${dto.promoMinimo} unidades del mismo código`);
-    }
     if (dto.aplicaMayorista !== undefined && dto.aplicaMayorista !== variante.aplicaMayorista) {
       cambiosTienda.push(`entra en precio mayorista (precio 3): ${variante.aplicaMayorista ? 'sí → no' : 'no → sí'}`);
     }
@@ -352,7 +349,6 @@ export class CatalogoService {
     if (nuevoPrecioTienda !== undefined) variante.precioTienda = nuevoPrecioTienda;
     if (nuevoPrecio2 !== undefined) variante.precioTienda2 = nuevoPrecio2;
     if (nuevoPrecio3 !== undefined) variante.precioTienda3 = nuevoPrecio3;
-    if (dto.promoMinimo !== undefined) variante.promoMinimo = dto.promoMinimo;
     if (dto.aplicaPromo !== undefined) variante.aplicaPromo = dto.aplicaPromo;
     if (dto.aplicaMayorista !== undefined) variante.aplicaMayorista = dto.aplicaMayorista;
     if (dto.rebajoMaxPct !== undefined) variante.rebajoMaxPct = dto.rebajoMaxPct;

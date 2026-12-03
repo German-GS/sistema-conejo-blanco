@@ -55,10 +55,6 @@ export class VarianteProducto {
   @Column({ type: 'boolean', name: 'aplica_mayorista', default: false })
   aplicaMayorista: boolean;
 
-  // Desde cuántas unidades del mismo código se cobra el precio 2 (promoción). Por defecto 3; puede ser 6 u otra cantidad según el producto.
-  @Column({ type: 'int', name: 'promo_minimo', default: 3 })
-  promoMinimo: number;
-
   // Rebajo máximo en caja, en porcentaje sobre el precio de tienda (0 = no se puede rebajar). Nunca se vende por debajo del costo.
   @Column({ type: 'int', name: 'rebajo_max_pct', default: 0 })
   rebajoMaxPct: number;

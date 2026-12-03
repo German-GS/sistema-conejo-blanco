@@ -64,7 +64,7 @@ const etiqueta = (v) => `${v.codigo}${v.color && v.color !== 'Único' ? ` ${v.co
 // Producto nuevo: la mercadería de la factura que todavía no está en el sistema se crea aquí mismo (exclusivo de esta tienda).
 const nuevo = ref(null); // { codigo, nombre, color, unidad, precio, guardando, error }
 function abrirNuevo() {
-  nuevo.value = { codigo: texto.value.trim().slice(0, 30), nombre: '', color: 'Único', unidad: 'par', precio: '', precio2: '', precio3: '', promoDesde: 3, guardando: false, error: '' };
+  nuevo.value = { codigo: texto.value.trim().slice(0, 30), nombre: '', color: 'Único', unidad: 'par', precio: '', guardando: false, error: '' };
 }
 // Los códigos que empiezan con letras de la fábrica no se pueden crear aquí (son de la fábrica y de sus precios).
 const prefijoReservado = computed(() => {
@@ -78,13 +78,10 @@ async function crearNuevo() {
   if (n.nombre.trim().length < 3) return (n.error = 'Escriba el nombre del producto (al menos 3 letras).');
   if (prefijoReservado.value) return (n.error = `El código empieza con las letras ${prefijoReservado.value}, que usa la fábrica. Use otras letras o solo números.`);
   if (!(Number(n.precio) > 0)) return (n.error = 'Escriba el precio de venta al detalle (precio 1).');
-  if (n.precio2 && Number(n.precio2) > Number(n.precio)) return (n.error = 'El precio 2 (promoción) no puede ser mayor que el precio 1.');
-  if (n.precio3 && Number(n.precio3) > Number(n.precio)) return (n.error = 'El precio 3 (mayorista) no puede ser mayor que el precio 1.');
-  if (n.precio2 && !(Math.trunc(Number(n.promoDesde)) >= 2)) return (n.error = 'Indique desde cuántas unidades rige la promoción (2 o más).');
   n.guardando = true;
   try {
     const referencia = [form.proveedor.trim(), form.numeroFactura.trim()].filter(Boolean).join(' · factura ');
-    const v = await crearProductoCaja({ codigo: n.codigo.trim(), nombre: n.nombre.trim(), color: n.color.trim() || 'Único', unidad: n.unidad, precio: Number(n.precio), ...(n.precio2 ? { precio2: Number(n.precio2), promoDesde: Math.trunc(Number(n.promoDesde)) } : {}), ...(n.precio3 ? { precio3: Number(n.precio3) } : {}), referencia: referencia || undefined });
+    const v = await crearProductoCaja({ codigo: n.codigo.trim(), nombre: n.nombre.trim(), color: n.color.trim() || 'Único', unidad: n.unidad, precio: Number(n.precio), referencia: referencia || undefined });
     nuevo.value = null;
     agregar(v);
   } catch (err) {
@@ -301,22 +298,10 @@ onMounted(() => {
             <label class="flex flex-col text-xs font-semibold text-slate-600">Se vende por
               <select v-model="nuevo.unidad" class="input !min-h-10"><option v-for="u in UNIDADES" :key="u.valor" :value="u.valor">{{ u.etiqueta }}</option></select>
             </label>
-            <label class="flex flex-col text-xs font-semibold text-slate-600">Precio 1 · al detalle ₡
+            <label class="flex flex-col text-xs font-semibold text-slate-600">Precio de venta al detalle ₡ (precio 1)
               <input v-model="nuevo.precio" type="number" min="1" step="1" inputmode="decimal" class="input !min-h-10" />
             </label>
           </div>
-          <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <label class="flex flex-col text-xs font-semibold text-slate-600">Precio 2 · promoción ₡ (opcional)
-              <input v-model="nuevo.precio2" type="number" min="1" step="1" inputmode="decimal" class="input !min-h-10" />
-            </label>
-            <label class="flex flex-col text-xs font-semibold text-slate-600">La promoción rige desde
-              <select v-model="nuevo.promoDesde" class="input !min-h-10" :disabled="!nuevo.precio2"><option v-for="n in [2, 3, 4, 5, 6, 9, 12]" :key="n" :value="n">{{ n }} unidades o más</option></select>
-            </label>
-            <label class="flex flex-col text-xs font-semibold text-slate-600">Precio 3 · mayorista ₡ (opcional)
-              <input v-model="nuevo.precio3" type="number" min="1" step="1" inputmode="decimal" class="input !min-h-10" />
-            </label>
-          </div>
-          <p v-if="nuevo.precio2" class="text-xs text-blue-900">El precio 2 se cobra cuando el cliente lleva {{ nuevo.promoDesde }} o más del mismo código. El precio 3 es solo para clientes mayoristas.</p>
           <p v-if="nuevo.error" class="rounded-lg bg-red-100 px-3 py-2 text-sm font-semibold text-red-700">{{ nuevo.error }}</p>
           <p v-if="!pos.enLinea" class="text-xs font-semibold text-amber-700">Sin internet no se pueden crear productos.</p>
           <div class="flex gap-2">

@@ -708,7 +708,7 @@ export async function crearProductoCaja(datos) {
   const r = await api.post('/pos/productos-nuevos', { ubicacionId: pos.tienda.id, ...datos });
   const nuevo = {
     varianteId: r.varianteId, productoId: r.productoId, codigo: r.codigo, nombre: datos.nombre.trim().replace(/\s+/g, ' '), color: r.color,
-    precio: Number(datos.precio), precio2: datos.precio2 ? Number(datos.precio2) : null, precio3: datos.precio3 ? Number(datos.precio3) : null, aplicaPromo: Boolean(datos.precio2), aplicaMayorista: Boolean(datos.precio3), promoMinimo: r.promoMinimo ?? 3, unidad: datos.unidad, codigoBarras: r.codigo,
+    precio: Number(datos.precio), precio2: null, precio3: null, aplicaPromo: false, aplicaMayorista: false, unidad: datos.unidad, codigoBarras: r.codigo,
     descripcion: null, foto: null, prueba: false, exclusivo: true, rebajoMaxPct: 0, piso: 0, stock: 0, minimo: 0, bodega: 0,
   };
   if (pos.catalogo) {

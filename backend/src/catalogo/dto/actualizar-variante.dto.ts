@@ -45,13 +45,6 @@ export class ActualizarVarianteDto {
   precioTienda3?: number | null;
 
   // Si el producto entra en la promoción (precio 2) y en los precios de cliente mayorista (precio 3).
-  // Desde cuántas unidades del mismo código se cobra el precio 2 (promoción): 3 por defecto, 6 u otra cantidad.
-  @IsOptional()
-  @IsInt({ message: 'La promoción debe empezar en un número entero de unidades.' })
-  @Min(2, { message: 'La promoción empieza como mínimo en 2 unidades.' })
-  @Max(48)
-  promoMinimo?: number;
-
   @IsOptional()
   @IsBoolean()
   aplicaPromo?: boolean;

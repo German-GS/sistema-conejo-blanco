@@ -53,14 +53,3 @@ describe('pisoRebajo', () => {
     expect(pisoRebajo(producto, 700)).toBe(700);
   });
 });
-
-describe('promoción desde N unidades (por producto)', () => {
-  it('por defecto empieza en 3 y con promoMinimo 6 empieza en 6', () => {
-    expect(listaEsperada(producto, 2, false, false)).toBe('detalle');
-    expect(listaEsperada(producto, 3, false, false)).toBe('promo');
-    const desdeSeis = { ...producto, promoMinimo: 6 };
-    expect(listaEsperada(desdeSeis, 3, false, false)).toBe('detalle');
-    expect(listaEsperada(desdeSeis, 5, false, false)).toBe('detalle');
-    expect(listaEsperada(desdeSeis, 6, false, false)).toBe('promo');
-  });
-});
