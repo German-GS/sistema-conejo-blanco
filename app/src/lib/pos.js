@@ -438,7 +438,7 @@ async function aplicarPreciosLocales(lineas) {
 // y se recupera al volver a la pantalla, aunque haya salido a cobrar, recargado o cerrado la sesión. Dura 7 días.
 const DIAS_BORRADOR = 7;
 const hoyCR = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Costa_Rica' });
-const borradorEntradaVacio = (tiendaId) => ({ tiendaId, abierto: false, form: { proveedor: '', numeroFactura: '', monto: '', fecha: hoyCR(), nota: '' }, lineas: [], foto: '', guardadoEn: Date.now() });
+const borradorEntradaVacio = (tiendaId) => ({ tiendaId, abierto: false, form: { proveedor: '', numeroFactura: '', monto: '', fecha: hoyCR(), nota: '', precios: '', iva: 13, totalModo: 'sin' }, lineas: [], foto: '', guardadoEn: Date.now() });
 export const hayBorradorEntrada = (b) => !!b && (b.lineas.length > 0 || !!b.foto || ['proveedor', 'numeroFactura', 'monto', 'nota'].some((k) => String(b.form?.[k] ?? '').trim() !== ''));
 // El borrador de esta tienda (si no hay, o es de otra tienda o está vencido, uno vacío). Siempre es el mismo objeto reactivo.
 export function borradorDeEntrada() {

@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cómo sacar el costo sin IVA de una factura</title>
+<style>
+  :root { --tinta:#1b2430; --suave:#5b6675; --linea:#d9dee5; --azul:#1d4ed8; --verde:#15803d; --rojo:#b91c1c; --fondo:#ffffff; --caja:#f3f6fb; --aviso:#fff7e0; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--fondo); color:var(--tinta); font:18px/1.5 -apple-system, "Segoe UI", Arial, sans-serif; }
+  main { max-width: 820px; margin: 0 auto; padding: 24px 20px 40px; }
+  h1 { font-size: 28px; margin: 0 0 6px; }
+  .sub { color: var(--suave); margin: 0 0 20px; }
+  .idea { background: var(--caja); border-left: 6px solid var(--azul); padding: 14px 18px; border-radius: 8px; margin-bottom: 22px; }
+  .idea b.g { font-size: 22px; color: var(--azul); }
+  h2 { font-size: 21px; margin: 26px 0 8px; }
+  .paso { display: grid; grid-template-columns: 44px 1fr; gap: 12px; margin: 14px 0; }
+  .n { width: 44px; height: 44px; border-radius: 50%; background: var(--azul); color: #fff; font-weight: 700; font-size: 22px; display: flex; align-items: center; justify-content: center; }
+  .paso p { margin: 2px 0; }
+  .calc { background: var(--caja); border-radius: 8px; padding: 8px 14px; margin: 6px 0; font-size: 19px; }
+  .calc b { color: var(--azul); }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 16px; }
+  th, td { border: 1px solid var(--linea); padding: 7px 8px; text-align: right; }
+  th { background: var(--caja); }
+  td:first-child, th:first-child { text-align: left; }
+  td.ok { font-weight: 700; color: var(--verde); }
+  tfoot td { font-weight: 700; background: var(--caja); }
+  .mal { background: #fdecec; border-left: 6px solid var(--rojo); padding: 12px 16px; border-radius: 8px; margin: 18px 0; }
+  .bien { background: #e9f7ee; border-left: 6px solid var(--verde); padding: 12px 16px; border-radius: 8px; margin: 18px 0; }
+  .aviso { background: var(--aviso); border-left: 6px solid #d99a00; padding: 12px 16px; border-radius: 8px; margin: 18px 0; }
+  small { color: var(--suave); }
+  @media print { main { padding: 0; } body { font-size: 15px; } .n { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Cómo sacar el costo sin IVA de una factura</h1>
+  <p class="sub">Paso a paso, con la factura de Las Medias del 3 de diciembre (60 + 120 + 60 + 120 = 360 pares).</p>
+
+  <div class="idea">
+    <p style="margin:0">El recibo trae los precios <b>CON IVA</b>. El sistema pide el costo <b>SIN IVA</b>.<br>
+    Para quitar el IVA se <b class="g">DIVIDE entre 1,13</b>. <b>No se resta el 13 %.</b></p>
+  </div>
+
+  <h2>Los pasos</h2>
+
+  <div class="paso"><div class="n">1</div><div>
+    <p><b>Anote el total sin IVA de la factura.</b></p>
+    <p>En el recibo es el <b>«Total Gravado»</b>: <b>68.584</b>. Ese número va en <i>«Total de la factura (sin IVA)»</i>.</p>
+    <p><small>Si es una factura electrónica (con «Subtotal», «IVA» y «Total a pagar»), se anota el <b>Subtotal</b>, nunca el «Total a pagar».</small></p>
+  </div></div>
+
+  <div class="paso"><div class="n">2</div><div>
+    <p><b>Saque cuántos pares son.</b> 1 docena = 12 pares.</p>
+    <div class="calc">Ejemplo: «5 doc» = 5 × 12 = <b>60 pares</b></div>
+  </div></div>
+
+  <div class="paso"><div class="n">3</div><div>
+    <p><b>Calcule el precio de UN par, con IVA.</b> Total de la línea ÷ pares.</p>
+    <div class="calc">22.500 ÷ 60 = <b>375,00</b></div>
+  </div></div>
+
+  <div class="paso"><div class="n">4</div><div>
+    <p><b>Quítele el IVA: divida entre 1,13.</b></p>
+    <div class="calc">375,00 ÷ 1,13 = <b>331,86</b></div>
+    <p><small>Atajo si le cuesta dividir: multiplicar por 0,885 (375 × 0,885 = 331,87; casi igual).</small></p>
+  </div></div>
+
+  <div class="paso"><div class="n">5</div><div>
+    <p><b>Escriba ese resultado en «Costo por par (sin IVA)»</b> del producto. Repita con cada producto.</p>
+  </div></div>
+
+  <div class="paso"><div class="n">6</div><div>
+    <p><b>Mire el cuadro de abajo.</b> Si dice <b style="color:var(--verde)">«Cuadra»</b>, ya puede registrar la entrada. Si dice «No cuadra», revise los costos o el total.</p>
+  </div></div>
+
+  <h2>Todos los productos de esta factura</h2>
+  <table>
+    <thead><tr><th>Producto</th><th>Pares</th><th>Total línea (con IVA)</th><th>1 par con IVA</th><th>Costo sin IVA<br>(÷ 1,13)</th></tr></thead>
+    <tbody>
+      <tr><td>ME-14297-L<br><small>Media calentadora Dania</small></td><td>60</td><td>22.500</td><td>375,00</td><td class="ok">331,86</td></tr>
+      <tr><td>SU-RI-127L<br><small>2 renglones (Kaminata): 10.000 + 10.000</small></td><td>120</td><td>20.000</td><td>166,67</td><td class="ok">147,49</td></tr>
+      <tr><td>MA-ES3008<br><small>Medias Navidad</small></td><td>60</td><td>17.000</td><td>283,33</td><td class="ok">250,74</td></tr>
+      <tr><td>MA-EMO285<br><small>Plantilla Elegant blanca</small></td><td>120</td><td>18.000</td><td>150,00</td><td class="ok">132,74</td></tr>
+    </tbody>
+    <tfoot><tr><td>Total</td><td>360</td><td>77.500</td><td></td><td>sin IVA: 68.584</td></tr></tfoot>
+  </table>
+  <p><small>Total sin IVA de la factura: 77.500 ÷ 1,13 = 68.584. Con estos costos la caja suma ₡68.583,60: la diferencia de 40 céntimos es normal y la caja la acepta.</small></p>
+
+  <div class="mal">
+    <b>El error de esta vez:</b> restar el 13 % (multiplicar por 0,87).<br>
+    375 × 0,87 = 326,25 → <b>mal</b>, queda más bajo de lo que es.<br>
+    Con eso la suma dio ₡67.425 y faltaron ₡1.159 para llegar a ₡68.584.
+  </div>
+
+  <div class="bien">
+    <b>Cómo comprobar que quedó bien:</b> multiplique su resultado por 1,13 y debe volver al precio del recibo.<br>
+    331,86 × 1,13 = 374,99 → es el 375 del recibo. ✔
+  </div>
+
+  <div class="aviso">
+    <b>Si la factura trae otro IVA</b> (algunos productos llevan 1 %, 2 % o 4 %), en vez de 1,13 se divide entre <b>1,01</b>, <b>1,02</b> o <b>1,04</b>. Si no está segura, pregunte antes de registrar.
+  </div>
+</main>
+</body>
+</html>
