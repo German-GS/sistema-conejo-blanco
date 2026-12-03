@@ -65,24 +65,50 @@ const sinCosto = computed(() => lineas.value.filter((l) => !(Number(l.costo) > 0
 // ---- Las cuentas de la factura. La persona copia lo que dice el papel; la caja hace las cuentas (el IVA se quita DIVIDIENDO entre 1,13).
 const tasaDe = (l) => (l.iva === null || l.iva === undefined || l.iva === '' ? Number(form.iva) : Number(l.iva)) || 0;
 const paresDe = (l) => Math.round(Number(l.cantidad)) || 0;
-// Cómo se anotó el costo de la línea: por el total de la línea del papel (lo normal) o escribiendo el costo por par directo.
-const modoDe = (l) => l.modoCosto ?? (String(l.costo ?? '') !== '' ? 'directo' : 'total');
-const sinDeLinea = (l) => (modoDe(l) === 'total' && Number(l.totalLinea) > 0 ? (form.precios === 'con' ? sinIva(Number(l.totalLinea), tasaDe(l)) : Number(l.totalLinea)) : paresDe(l) * (Number(l.costo) || 0));
+// Qué número copia la persona de cada línea del papel: el TOTAL de la línea (lo normal) o el PRECIO de UNA unidad. Los dos vienen con o sin IVA,
+// según lo que se eligió arriba para todo el papel. El costo de una unidad sin IVA lo calcula la caja.
+const modoDe = (l) => (l.modoCosto === 'unitario' ? 'unitario' : 'total');
+// Cómo cuenta la persona la cantidad de esta línea: en unidades (pares, piezas…) o en docenas.
+const contarDe = (l) => l.contar ?? (String(l.docenas ?? '') !== '' ? 'docena' : 'unidad');
+const puedeDocenas = (l) => l.unidad !== 'docena';
+const sinDeLinea = (l) => {
+  if (modoDe(l) === 'total') return Number(l.totalLinea) > 0 ? (form.precios === 'con' ? sinIva(Number(l.totalLinea), tasaDe(l)) : Number(l.totalLinea)) : 0;
+  return Number(l.precioPapel) > 0 ? paresDe(l) * (form.precios === 'con' ? sinIva(Number(l.precioPapel), tasaDe(l)) : Number(l.precioPapel)) : 0;
+};
 const conDeLinea = (l) => (modoDe(l) === 'total' && Number(l.totalLinea) > 0 && form.precios === 'con' ? Number(l.totalLinea) : conIva(sinDeLinea(l), tasaDe(l)));
-// El costo por par sale solo del total de la línea (con o sin IVA según el papel).
+// El costo de una unidad sale solo de lo que se copió del papel.
 function aplicarCosto(l) {
-  if (modoDe(l) !== 'total') return;
   const pares = paresDe(l);
-  l.costo = form.precios && Number(l.totalLinea) > 0 && pares > 0 ? redondear2(sinDeLinea(l) / pares) : '';
+  const sin = sinDeLinea(l);
+  l.costo = form.precios && pares > 0 && sin > 0 ? redondear2(sin / pares) : '';
 }
+// Un borrador viejo (de antes de esta pantalla) puede traer el costo escrito a mano: se pasa a «precio de una unidad».
+function migrarLinea(l) {
+  if (l.modoCosto === 'directo' || (l.modoCosto === undefined && String(l.costo ?? '') !== '' && String(l.totalLinea ?? '') === '')) {
+    l.modoCosto = 'unitario';
+    l.precioPapel = Number(l.costo) > 0 ? String(form.precios === 'con' ? redondear2(conIva(Number(l.costo), tasaDe(l))) : l.costo) : '';
+  }
+  if (l.precioPapel === undefined) l.precioPapel = '';
+  if (l.contar === undefined) l.contar = contarDe(l);
+}
+lineas.value.forEach(migrarLinea);
 watch([lineas, () => form.precios, () => form.iva], () => lineas.value.forEach(aplicarCosto), { deep: true, immediate: true });
 function alDocenas(l, ev) {
   l.docenas = ev.target.value;
-  const n = docenasAUnidades(ev.target.value);
-  if (n > 0) l.cantidad = n;
+  l.cantidad = docenasAUnidades(ev.target.value);
 }
-function pasarADirecto(l) { l.modoCosto = 'directo'; }
-function pasarATotal(l) { l.modoCosto = 'total'; l.totalLinea = Number(l.costo) > 0 ? String(redondear2((form.precios === 'con' ? conIva(paresDe(l) * Number(l.costo), tasaDe(l)) : paresDe(l) * Number(l.costo)))) : ''; }
+function contarEn(l, modo) {
+  if (contarDe(l) === modo) return;
+  l.contar = modo;
+  if (modo === 'docena') {
+    const n = paresDe(l);
+    l.docenas = n > 0 && n % 6 === 0 ? String(n / 12) : '';
+    if (l.docenas === '') l.cantidad = 0;
+  } else {
+    l.docenas = '';
+  }
+}
+function copiarEn(l, modo) { l.modoCosto = modo; }
 function elegirPrecios(modo) {
   const primera = !form.precios;
   form.precios = modo;
@@ -117,13 +143,13 @@ const sinCostoNombres = computed(() => lineas.value.filter((l) => !(Number(l.cos
 // Mensajes de ayuda del paso 3: qué falta o qué parece estar mal, con lo que hay que hacer.
 const avisos = computed(() => {
   const a = [];
-  if (!form.precios) a.push('Arriba, elija cómo trae los precios el papel (con IVA o sin IVA).');
+  if (!form.precios) a.push('Arriba, en la Pregunta 1, diga si los precios de los productos ya traen el IVA o no.');
   if (sinCosto.value) a.push(`Falta el total de la línea de: ${sinCostoNombres.value.join(', ')}.`);
-  if (!(totalTipeado.value > 0)) a.push('Anote arriba el total de la factura que dice el papel.');
+  if (!(totalTipeado.value > 0)) a.push('Anote arriba el total de toda la factura (Pregunta 2).');
   else if (!sinCosto.value && form.precios && !cuadra.value) {
     const d = Math.abs(diferencia.value);
     const base = form.totalModo === 'con' ? 'con IVA' : 'sin IVA';
-    if (parece.value) a.push(parece.value === 'con' ? 'El número del total parece ser el «Total a pagar» (CON IVA). Marque «es el total CON IVA» arriba y la caja le quita el IVA sola.' : 'El número del total parece ser el Subtotal (SIN IVA). Marque «es el total SIN IVA» arriba.');
+    if (parece.value) a.push(parece.value === 'con' ? 'El número del total parece ser el «Total a pagar» (CON IVA). Marque «el total INCLUYE el IVA» arriba y la caja le quita el IVA sola.' : 'El número del total parece ser el Subtotal (SIN IVA). Marque «el total NO incluye el IVA» arriba.');
     else if (diferencia.value > 0) a.push(`Faltan ${formatearColones(d)} (${base}) para llegar al total del papel: ¿se le quedó algún producto sin anotar, o alguna cantidad está corta?`);
     else a.push(`Los productos suman ${formatearColones(d)} (${base}) de más: revise las cantidades (una docena son 12 pares) y los totales de las líneas.`);
     if (d <= totalTipeado.value * 0.03 && !parece.value) a.push('La diferencia es pequeña: revise cada línea contra el papel. Si escribió costos a mano, recuerde que el IVA se quita DIVIDIENDO entre 1,13 (no restando el 13 %).');
@@ -171,7 +197,7 @@ async function crearNuevo() {
 function agregar(v) {
   const ya = lineas.value.find((l) => l.varianteId === v.varianteId);
   if (ya) ya.cantidad = Number(ya.cantidad || 0) + 1;
-  else lineas.value.push({ varianteId: v.varianteId, codigo: v.codigo, color: v.color, nombre: v.nombre, cantidad: 1, docenas: '', modoCosto: 'total', totalLinea: '', iva: '', unidad: unidadDe(v.varianteId), costo: '', precio1: v.precio ?? '', precio2: v.precio2 ?? '', precio3: v.precio3 ?? '', orig: [v.precio ?? '', v.precio2 ?? '', v.precio3 ?? ''], aplicaPromo: !!v.aplicaPromo, aplicaMayorista: !!v.aplicaMayorista, costoActual: Number(v.piso) > 0 ? Number(v.piso) : null });
+  else lineas.value.push({ varianteId: v.varianteId, codigo: v.codigo, color: v.color, nombre: v.nombre, cantidad: 1, contar: 'unidad', docenas: '', modoCosto: 'total', totalLinea: '', precioPapel: '', iva: '', otroIva: false, unidad: unidadDe(v.varianteId), costo: '', precio1: v.precio ?? '', precio2: v.precio2 ?? '', precio3: v.precio3 ?? '', orig: [v.precio ?? '', v.precio2 ?? '', v.precio3 ?? ''], aplicaPromo: !!v.aplicaPromo, aplicaMayorista: !!v.aplicaMayorista, costoActual: Number(v.piso) > 0 ? Number(v.piso) : null });
   texto.value = '';
 }
 async function elegirFoto(ev) {
@@ -342,9 +368,9 @@ onMounted(() => {
     <div v-if="ayuda" class="mb-3 rounded-xl border-2 border-blue-200 bg-blue-50 p-3 text-sm text-blue-950">
       <p class="font-extrabold">Paso a paso</p>
       <ol class="mt-1 list-decimal space-y-1 pl-5">
-        <li><b>Elija cómo trae los precios el papel:</b> «con IVA incluido» (recibos y tiquetes) o «sin IVA» (facturas electrónicas, donde el IVA sale aparte).</li>
-        <li><b>Copie el total del papel</b> y marque cuál es: «Total a pagar» es CON IVA; «Subtotal» o «Total gravado» es SIN IVA.</li>
-        <li><b>En cada producto</b> copie el <b>total de la línea</b> y la cantidad. Si el papel dice docenas, escríbalas en «o docenas» (1 docena = 12).</li>
+        <li><b>Pregunta 1, los productos:</b> mire el precio de un renglón. ¿Ya trae el IVA sumado (recibos y tiquetes) o el IVA sale aparte (facturas electrónicas)?</li>
+        <li><b>Pregunta 2, el total de toda la factura:</b> copie el número del final del papel y marque si lo incluye: «Total a pagar» incluye el IVA; «Subtotal» o «Total gravado» no lo incluye.</li>
+        <li><b>En cada producto</b> elija en qué cuenta el papel la cantidad (pares, piezas o docenas) y copie <b>el total de la línea</b> o <b>el precio de 1 unidad</b>, lo que traiga el papel. La etiqueta CON IVA / SIN IVA le recuerda cómo viene.</li>
         <li><b>La caja saca sola</b> el costo por par sin IVA (el IVA se quita <b>dividiendo</b> entre 1,13, no restando el 13 %).</li>
         <li><b>Mire el cuadro de abajo:</b> si dice «Cuadra», registre. Si no, le dice qué revisar.</li>
       </ol>
@@ -372,31 +398,38 @@ onMounted(() => {
           <input v-model="form.numeroFactura" type="text" maxlength="60" placeholder="Número de factura (obligatorio)" class="input sm:col-span-3" />
         </div>
 
-        <p class="text-sm font-extrabold text-slate-700">¿Cómo trae los precios el papel?</p>
-        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <button type="button" class="rounded-xl border-2 px-3 py-2 text-left" :class="form.precios === 'con' ? 'border-blue-600 bg-blue-50' : 'border-slate-300 bg-white'" @click="elegirPrecios('con')">
-            <b class="block text-base">{{ form.precios === 'con' ? '✔ ' : '' }}Con IVA incluido</b>
-            <span class="block text-xs text-slate-600">Recibos y tiquetes: el precio ya trae el IVA. La caja lo quita dividiendo.</span>
-          </button>
-          <button type="button" class="rounded-xl border-2 px-3 py-2 text-left" :class="form.precios === 'sin' ? 'border-blue-600 bg-blue-50' : 'border-slate-300 bg-white'" @click="elegirPrecios('sin')">
-            <b class="block text-base">{{ form.precios === 'sin' ? '✔ ' : '' }}Sin IVA</b>
-            <span class="block text-xs text-slate-600">Facturas electrónicas: el IVA sale aparte. Se usa el precio tal cual.</span>
-          </button>
+        <!-- Pregunta 1: los renglones (precio de cada producto). Pregunta 2: el total de toda la factura. Son dos cosas distintas y a veces el papel las trae de forma diferente. -->
+        <div class="space-y-2 rounded-xl bg-slate-50 p-2">
+          <p class="text-sm font-extrabold text-slate-800"><span class="mr-1 rounded bg-slate-800 px-1.5 py-0.5 text-xs text-white">Pregunta 1</span> Los precios de los PRODUCTOS (cada renglón del papel)</p>
+          <p class="text-xs text-slate-600">Mire el precio de una unidad o el total de un renglón: ¿ese número ya trae el IVA sumado?</p>
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <button type="button" class="rounded-xl border-2 px-3 py-2 text-left" :class="form.precios === 'con' ? 'border-blue-600 bg-blue-50' : 'border-slate-300 bg-white'" @click="elegirPrecios('con')">
+              <b class="block text-base">{{ form.precios === 'con' ? '✔ ' : '' }}Los productos YA TRAEN el IVA</b>
+              <span class="block text-xs text-slate-600">Recibos y tiquetes: el precio de cada producto incluye el IVA. La caja se lo quita dividiendo.</span>
+            </button>
+            <button type="button" class="rounded-xl border-2 px-3 py-2 text-left" :class="form.precios === 'sin' ? 'border-blue-600 bg-blue-50' : 'border-slate-300 bg-white'" @click="elegirPrecios('sin')">
+              <b class="block text-base">{{ form.precios === 'sin' ? '✔ ' : '' }}Los productos NO traen IVA</b>
+              <span class="block text-xs text-slate-600">Facturas electrónicas: el IVA sale aparte, al final. Se usa el precio tal cual.</span>
+            </button>
+          </div>
+          <label v-if="form.precios" class="flex items-center gap-2 text-sm font-semibold text-slate-700">IVA que lleva la mayoría
+            <select v-model.number="form.iva" class="input !min-h-9 !w-24"><option v-for="t in TASAS_IVA" :key="t" :value="t">{{ t }} %</option></select>
+            <span class="text-xs font-normal text-slate-500">(si un producto lleva otro IVA se cambia en su línea)</span>
+          </label>
         </div>
-        <label v-if="form.precios" class="flex items-center gap-2 text-sm font-semibold text-slate-700">IVA de la factura
-          <select v-model.number="form.iva" class="input !min-h-9 !w-24"><option v-for="t in TASAS_IVA" :key="t" :value="t">{{ t }} %</option></select>
-          <span class="text-xs font-normal text-slate-500">(si algún producto lleva otro IVA se cambia en su línea)</span>
-        </label>
 
-        <p class="text-sm font-extrabold text-slate-700">Total de la factura: copie el número del papel</p>
-        <input v-model="form.monto" type="number" min="0" step="0.01" inputmode="decimal" placeholder="₡ total que dice el papel" class="input" aria-label="Total de la factura que dice el papel" />
-        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <button type="button" class="rounded-xl border-2 px-3 py-2 text-left text-sm" :class="form.totalModo === 'con' ? 'border-blue-600 bg-blue-50' : 'border-slate-300 bg-white'" @click="form.totalModo = 'con'">
-            <b>{{ form.totalModo === 'con' ? '✔ ' : '' }}Es el total CON IVA</b><span class="block text-xs text-slate-600">«Total a pagar», «Total neto con IVA»</span>
-          </button>
-          <button type="button" class="rounded-xl border-2 px-3 py-2 text-left text-sm" :class="form.totalModo === 'sin' ? 'border-blue-600 bg-blue-50' : 'border-slate-300 bg-white'" @click="form.totalModo = 'sin'">
-            <b>{{ form.totalModo === 'sin' ? '✔ ' : '' }}Es el total SIN IVA</b><span class="block text-xs text-slate-600">«Subtotal», «Total gravado»</span>
-          </button>
+        <div class="space-y-2 rounded-xl bg-slate-50 p-2">
+          <p class="text-sm font-extrabold text-slate-800"><span class="mr-1 rounded bg-slate-800 px-1.5 py-0.5 text-xs text-white">Pregunta 2</span> El TOTAL de toda la factura (el número del final del papel)</p>
+          <input v-model="form.monto" type="number" min="0" step="0.01" inputmode="decimal" placeholder="₡ total del final del papel" class="input" aria-label="Total de toda la factura que dice el papel" />
+          <p class="text-xs text-slate-600">¿Ese total final incluye el IVA o no?</p>
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <button type="button" class="rounded-xl border-2 px-3 py-2 text-left text-sm" :class="form.totalModo === 'con' ? 'border-blue-600 bg-blue-50' : 'border-slate-300 bg-white'" @click="form.totalModo = 'con'">
+              <b>{{ form.totalModo === 'con' ? '✔ ' : '' }}El total de la factura INCLUYE el IVA</b><span class="block text-xs text-slate-600">«Total a pagar», «Total neto con IVA»</span>
+            </button>
+            <button type="button" class="rounded-xl border-2 px-3 py-2 text-left text-sm" :class="form.totalModo === 'sin' ? 'border-blue-600 bg-blue-50' : 'border-slate-300 bg-white'" @click="form.totalModo = 'sin'">
+              <b>{{ form.totalModo === 'sin' ? '✔ ' : '' }}El total de la factura NO incluye el IVA</b><span class="block text-xs text-slate-600">«Subtotal», «Total gravado»</span>
+            </button>
+          </div>
         </div>
         <p v-if="equivale" class="rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-700">Ese total equivale a: <b>sin IVA {{ formatearColones(equivale.sin) }}</b> · IVA {{ formatearColones(equivale.iva) }} · con IVA {{ formatearColones(equivale.con) }}</p>
       </div>
@@ -462,36 +495,51 @@ onMounted(() => {
 
       <div v-if="lineas.length" class="rounded-xl border border-slate-200">
         <div v-for="(l, i) in lineas" :key="l.varianteId" class="border-b border-l-4 border-slate-100 px-3 py-2 last:border-b-0" :class="Number(l.costo) > 0 ? '!border-l-green-500' : '!border-l-amber-400'">
-          <div class="flex flex-wrap items-end gap-2">
-            <span class="min-w-[9rem] flex-1 font-bold">{{ etiqueta(l) }}<span class="block text-xs font-normal text-slate-500">{{ l.nombre }}</span></span>
-            <label class="flex flex-col text-xs font-semibold capitalize text-slate-500">{{ nombreUnidad(l.unidad, 2) }}
-              <input v-model="l.cantidad" type="number" min="1" step="1" inputmode="numeric" class="input !min-h-10 w-28 text-right text-lg font-extrabold" :aria-label="`Cantidad de ${etiqueta(l)}`" @input="l.docenas = ''" />
-            </label>
-            <label class="flex flex-col text-xs font-semibold text-slate-500">o docenas
-              <input :value="l.docenas" type="number" min="0" step="1" inputmode="numeric" class="input !min-h-10 w-24 text-right text-lg font-bold" :aria-label="`Docenas de ${etiqueta(l)}`" @input="alDocenas(l, $event)" />
-            </label>
+          <div class="flex items-start justify-between gap-2">
+            <span class="font-bold">{{ etiqueta(l) }}<span class="block text-xs font-normal text-slate-500">{{ l.nombre }}</span></span>
             <button type="button" class="px-2 text-xl text-red-600" :aria-label="`Quitar ${etiqueta(l)}`" @click="lineas.splice(i, 1)">×</button>
           </div>
-          <div class="mt-2 flex flex-wrap items-end gap-2">
-            <template v-if="modoDe(l) === 'total'">
-              <label class="flex flex-col text-xs font-semibold text-slate-500">Total de la línea en el papel ₡ <span class="font-normal">({{ form.precios === 'sin' ? 'sin IVA' : 'con IVA' }})</span>
-                <input v-model="l.totalLinea" type="number" min="0" step="0.01" inputmode="decimal" :disabled="!form.precios" :placeholder="form.precios ? 'copie el total de la línea' : 'primero elija arriba'" class="input !min-h-10 w-44 text-right text-lg font-extrabold" :aria-label="`Total de la línea de ${etiqueta(l)}`" />
-              </label>
-              <div class="rounded-lg px-3 py-1.5 text-sm" :class="Number(l.costo) > 0 ? 'bg-green-50 text-green-900' : 'bg-amber-50 text-amber-900'">
-                <span class="block text-xs">Costo por {{ nombreUnidad(l.unidad, 1) }} sin IVA</span>
-                <b class="text-lg tabular-nums">{{ Number(l.costo) > 0 ? formatearColones(l.costo) : '—' }}</b>
+
+          <!-- A. Cuántos llegaron, y en qué unidad los cuenta el papel. -->
+          <div class="mt-2 rounded-lg bg-slate-50 p-2">
+            <p class="text-xs font-extrabold text-slate-700">A. ¿Cuántos llegaron?</p>
+            <div class="mt-1 flex flex-wrap items-end gap-2">
+              <div v-if="puedeDocenas(l)" class="flex overflow-hidden rounded-lg border-2 border-slate-300 text-sm font-bold" role="group" aria-label="Unidad en que cuenta el papel">
+                <button type="button" class="min-h-10 px-3 capitalize" :class="contarDe(l) === 'unidad' ? 'bg-blue-600 text-white' : 'bg-white text-slate-700'" @click="contarEn(l, 'unidad')">{{ nombreUnidad(l.unidad, 2) }}</button>
+                <button type="button" class="min-h-10 border-l-2 border-slate-300 px-3" :class="contarDe(l) === 'docena' ? 'bg-blue-600 text-white' : 'bg-white text-slate-700'" @click="contarEn(l, 'docena')">Docenas</button>
               </div>
-              <button type="button" class="pb-1 text-xs font-bold text-blue-700 underline" @click="pasarADirecto(l)">Escribir el costo por {{ nombreUnidad(l.unidad, 1) }} a mano</button>
-            </template>
+              <input v-if="contarDe(l) === 'docena'" :value="l.docenas" type="number" min="0" step="0.5" inputmode="decimal" class="input !min-h-10 w-28 text-right text-lg font-extrabold" :aria-label="`Docenas de ${etiqueta(l)}`" @input="alDocenas(l, $event)" />
+              <input v-else v-model="l.cantidad" type="number" min="1" step="1" inputmode="numeric" class="input !min-h-10 w-28 text-right text-lg font-extrabold" :aria-label="`Cantidad de ${etiqueta(l)}`" />
+              <span class="pb-2 text-sm font-bold text-slate-700">{{ contarDe(l) === 'docena' ? `= ${paresDe(l)} ${nombreUnidad(l.unidad, paresDe(l))}` : nombreUnidad(l.unidad, paresDe(l)) }}</span>
+            </div>
+          </div>
+
+          <!-- B. Qué número copia del papel y de qué clase es (con o sin IVA lo dice el paso 1). -->
+          <div class="mt-2 rounded-lg bg-slate-50 p-2">
+            <p class="text-xs font-extrabold text-slate-700">B. ¿Qué número copia del papel?</p>
+            <p v-if="!form.precios" class="mt-1 rounded-lg bg-amber-100 px-3 py-2 text-sm font-bold text-amber-900">Falta un dato arriba: en el paso 1, Pregunta 1, diga si los precios de los productos ya traen el IVA o no.</p>
             <template v-else>
-              <label class="flex flex-col text-xs font-semibold text-slate-500">Costo por {{ nombreUnidad(l.unidad, 1) }} ₡ (sin IVA)
-                <input v-model="l.costo" type="number" min="0" step="0.01" inputmode="decimal" placeholder="sin IVA" class="input !min-h-10 w-32 text-right text-lg font-extrabold" :aria-label="`Costo por par de ${etiqueta(l)}`" />
+              <div class="mt-1 flex overflow-hidden rounded-lg border-2 border-slate-300 text-sm font-bold" role="group" aria-label="Qué número se copia del papel">
+                <button type="button" class="min-h-10 flex-1 px-2" :class="modoDe(l) === 'total' ? 'bg-blue-600 text-white' : 'bg-white text-slate-700'" @click="copiarEn(l, 'total')">El total de la línea</button>
+                <button type="button" class="min-h-10 flex-1 border-l-2 border-slate-300 px-2" :class="modoDe(l) === 'unitario' ? 'bg-blue-600 text-white' : 'bg-white text-slate-700'" @click="copiarEn(l, 'unitario')">El precio de 1 {{ nombreUnidad(l.unidad, 1) }}</button>
+              </div>
+              <div class="mt-2 flex flex-wrap items-end gap-2">
+                <label class="flex flex-col text-xs font-semibold text-slate-600">
+                  <span>{{ modoDe(l) === 'total' ? 'Total de la línea' : `Precio de 1 ${nombreUnidad(l.unidad, 1)}` }} ₡
+                    <span class="ml-1 rounded px-1.5 py-0.5 text-[11px] font-extrabold" :class="form.precios === 'con' ? 'bg-amber-200 text-amber-900' : 'bg-green-200 text-green-900'">{{ form.precios === 'con' ? 'precio CON IVA' : 'precio SIN IVA' }}</span></span>
+                  <input v-if="modoDe(l) === 'total'" v-model="l.totalLinea" type="number" min="0" step="0.01" inputmode="decimal" placeholder="₡" class="input !min-h-10 w-40 text-right text-lg font-extrabold" :aria-label="`Total de la línea de ${etiqueta(l)}`" />
+                  <input v-else v-model="l.precioPapel" type="number" min="0" step="0.01" inputmode="decimal" placeholder="₡" class="input !min-h-10 w-40 text-right text-lg font-extrabold" :aria-label="`Precio de una unidad de ${etiqueta(l)}`" />
+                </label>
+                <div class="rounded-lg px-3 py-1.5 text-sm" :class="Number(l.costo) > 0 ? 'bg-green-50 text-green-900' : 'bg-amber-50 text-amber-900'">
+                  <span class="block text-xs">Costo de 1 {{ nombreUnidad(l.unidad, 1) }} sin IVA (lo saca la caja)</span>
+                  <b class="text-lg tabular-nums">{{ Number(l.costo) > 0 ? formatearColones(l.costo) : '—' }}</b>
+                </div>
+              </div>
+              <p v-if="!l.otroIva && l.iva === ''" class="mt-1 text-xs text-slate-500">IVA de esta línea: {{ form.iva }} % (el de la factura). <button type="button" class="font-bold text-blue-700 underline" @click="l.otroIva = true">Este producto lleva otro IVA</button></p>
+              <label v-else class="mt-1 flex items-center gap-2 text-xs font-semibold text-slate-600">IVA de este producto
+                <select v-model="l.iva" class="input !min-h-9 !w-36"><option value="">{{ form.iva }} % (la factura)</option><option v-for="t in TASAS_IVA" :key="t" :value="t">{{ t }} %</option></select>
               </label>
-              <button type="button" class="pb-1 text-xs font-bold text-blue-700 underline" @click="pasarATotal(l)">Mejor copiar el total de la línea</button>
             </template>
-            <label v-if="form.precios" class="flex flex-col text-xs font-semibold text-slate-500">IVA
-              <select v-model="l.iva" class="input !min-h-10 !w-28"><option value="">{{ form.iva }} % (la factura)</option><option v-for="t in TASAS_IVA" :key="t" :value="t">{{ t }} %</option></select>
-            </label>
           </div>
           <p class="mt-1 text-xs text-slate-500">
             Costo actual {{ l.costoActual ? formatearColones(l.costoActual) : 'sin dato' }} · Subtotal sin IVA <b class="text-slate-700">{{ formatearColones(subtotalDe(l)) }}</b>
@@ -526,7 +574,7 @@ onMounted(() => {
           <li v-for="a in avisos" :key="a">{{ a }}</li>
         </ul>
         <p v-if="!cuadra" class="mt-2 text-xs"><a :href="urlGuia" target="_blank" rel="noopener" class="font-extrabold text-blue-800 underline">¿Necesita ayuda? Abra la guía paso a paso</a></p>
-        <button v-if="parece && !cuadra" type="button" class="mt-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-bold text-white" @click="form.totalModo = parece">{{ parece === 'con' ? 'Sí, es el total CON IVA' : 'Sí, es el total SIN IVA' }}</button>
+        <button v-if="parece && !cuadra" type="button" class="mt-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-bold text-white" @click="form.totalModo = parece">{{ parece === 'con' ? 'Sí, el total de la factura INCLUYE el IVA' : 'Sí, el total de la factura NO incluye el IVA' }}</button>
       </div>
 
       <input v-model="form.nota" type="text" maxlength="300" placeholder="Nota (opcional)" class="input" />

@@ -7,6 +7,15 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.59.0 — 3 dic 2026 — Entrada por factura: se elige la unidad y qué número se copia, y las preguntas del IVA quedan separadas
+- **Cada producto de la factura se anota en dos pasos claros.** **A. ¿Cuántos llegaron?**: se elige cómo los cuenta el papel, «Pares/Piezas…» (la unidad del producto) o «Docenas», y la caja muestra «= 60 pares». **B. ¿Qué número copia del papel?**: «El total de la línea» o «El precio de 1 unidad» (para lo que viene por unidad, como boxers o ropa interior). La caja saca el costo de 1 unidad sin IVA en cualquiera de los dos casos.
+- **Etiqueta de color en cada número:** «precio CON IVA» (amarillo) o «precio SIN IVA» (verde), según lo que se contestó arriba.
+- **Se quitó el aviso «primero elija arriba» dentro del campo.** Ahora, si falta decir si los precios traen IVA, la línea muestra un aviso claro que explica dónde.
+- **El paso 1 se separa en dos preguntas con título:** «Pregunta 1, los precios de los PRODUCTOS (cada renglón)» y «Pregunta 2, el TOTAL de toda la factura (el número del final del papel)». Antes los dos pares de botones parecían preguntar lo mismo.
+- **El IVA propio de un producto** (1 %, 2 %, 4 %) queda escondido tras «Este producto lleva otro IVA» para no estorbar.
+- La guía paso a paso se actualizó con estos textos.
+- **Nota técnica:** solo pantalla de la caja; el servidor recibe los mismos datos (cantidad y costo por unidad). Un borrador viejo con el costo escrito a mano se pasa solo a «precio de 1 unidad».
+
 ## 1.58.1 — 3 dic 2026 — Formulario de producto nuevo: los tres precios alineados
 - **Los campos «Precio 2 · promoción», «Promoción desde» y «Precio 3 · mayorista» quedan alineados en una sola fila**, con las etiquetas en una línea, y la lista de «Promoción desde» ya no se corta («3 o más» en vez de «3 unidades o má…»). Debajo, una frase aclara que el precio 2 y el 3 son opcionales y que sin ellos el producto se vende siempre al precio 1.
 - **Nota técnica:** solo diseño de la pantalla; sin cambios en el servidor ni en la base de datos.
