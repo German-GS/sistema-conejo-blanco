@@ -7,6 +7,10 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.58.1 — 3 dic 2026 — Formulario de producto nuevo: los tres precios alineados
+- **Los campos «Precio 2 · promoción», «Promoción desde» y «Precio 3 · mayorista» quedan alineados en una sola fila**, con las etiquetas en una línea, y la lista de «Promoción desde» ya no se corta («3 o más» en vez de «3 unidades o má…»). Debajo, una frase aclara que el precio 2 y el 3 son opcionales y que sin ellos el producto se vende siempre al precio 1.
+- **Nota técnica:** solo diseño de la pantalla; sin cambios en el servidor ni en la base de datos.
+
 ## 1.58.0 — 3 dic 2026 — Listas de precio 1, 2 y 3 y promoción «desde N unidades» para los productos propios de la tienda
 - **Producto nuevo desde la caja con las 3 listas de precio.** El formulario «Crear como producto nuevo» ahora pide el **precio 1** (al detalle), y opcionalmente el **precio 2** (promoción) con **desde cuántas unidades del mismo código rige** (2, 3, 4, 5, 6, 9 o 12) y el **precio 3** (mayorista). El precio 2 y el 3 no pueden ser mayores que el 1. Si se anotan, el producto entra solo en la promoción y en el mayoreo. Siguen valiendo las reglas de antes: son productos exclusivos de la tienda y el código no puede empezar con letras de la fábrica.
 - **La promoción ya no empieza siempre en 3.** Cada producto tiene su propio mínimo (3 por defecto, 6 u otra cantidad): la caja lo usa para cobrar y para avisar cuántas faltan, y el servidor lo usa para validar la venta. En Panel de tiendas → Inventario → Productos y precios hay una columna nueva **«Promo desde»** para cambiarlo en cualquier producto (también en los de la fábrica, que además se pueden marcar o desmarcar para promoción y mayoreo en las columnas que ya existían). Con tantos productos, esa tabla muestra las primeras 300 filas que coinciden y avisa para usar Buscar o los filtros.

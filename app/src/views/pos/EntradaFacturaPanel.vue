@@ -437,17 +437,19 @@ onMounted(() => {
               <input v-model="nuevo.precio" type="number" min="1" step="1" inputmode="decimal" class="input !min-h-10" />
             </label>
           </div>
-          <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <label class="flex flex-col text-xs font-semibold text-slate-600">Precio 2 · promoción ₡ (opcional)
-              <input v-model="nuevo.precio2" type="number" min="1" step="1" inputmode="decimal" class="input !min-h-10" />
+          <!-- Las tres etiquetas miden lo mismo (una sola línea) para que los campos queden alineados; las opciones de la lista son cortas para que no se corten. -->
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:items-end">
+            <label class="flex flex-col text-xs font-semibold text-slate-600">Precio 2 · promoción ₡
+              <input v-model="nuevo.precio2" type="number" min="1" step="1" inputmode="decimal" class="input !min-h-10 w-full" />
             </label>
-            <label class="flex flex-col text-xs font-semibold text-slate-600">La promoción rige desde
-              <select v-model="nuevo.promoDesde" class="input !min-h-10" :disabled="!nuevo.precio2"><option v-for="n in [2, 3, 4, 5, 6, 9, 12]" :key="n" :value="n">{{ n }} unidades o más</option></select>
+            <label class="flex flex-col text-xs font-semibold text-slate-600">Promoción desde
+              <select v-model="nuevo.promoDesde" class="input !min-h-10 w-full" :disabled="!nuevo.precio2" aria-label="La promoción rige desde cuántas unidades"><option v-for="n in [2, 3, 4, 5, 6, 9, 12]" :key="n" :value="n">{{ n }} o más</option></select>
             </label>
-            <label class="flex flex-col text-xs font-semibold text-slate-600">Precio 3 · mayorista ₡ (opcional)
-              <input v-model="nuevo.precio3" type="number" min="1" step="1" inputmode="decimal" class="input !min-h-10" />
+            <label class="flex flex-col text-xs font-semibold text-slate-600">Precio 3 · mayorista ₡
+              <input v-model="nuevo.precio3" type="number" min="1" step="1" inputmode="decimal" class="input !min-h-10 w-full" />
             </label>
           </div>
+          <p class="text-xs text-slate-600">El precio 2 y el precio 3 son opcionales. Sin ellos el producto se vende siempre al precio 1.</p>
           <p v-if="nuevo.precio2" class="text-xs text-blue-900">El precio 2 se cobra cuando el cliente lleva {{ nuevo.promoDesde }} o más del mismo código. El precio 3 es solo para clientes mayoristas.</p>
           <p v-if="nuevo.error" class="rounded-lg bg-red-100 px-3 py-2 text-sm font-semibold text-red-700">{{ nuevo.error }}</p>
           <p v-if="!pos.enLinea" class="text-xs font-semibold text-amber-700">Sin internet no se pueden crear productos.</p>
