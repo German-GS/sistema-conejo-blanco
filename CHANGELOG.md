@@ -7,6 +7,11 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.57.0 — 3 dic 2026 — Botón de ayuda con la guía paso a paso en la entrada por factura
+- **Botón «? Ayuda: guía paso a paso con fotos»** arriba de la entrada por factura de la caja. Abre en otra pestaña la guía de «Cómo registrar una factura de compra»: los 6 pasos con fotos de la pantalla, el ejemplo del recibo de Las Medias con la tabla de sus productos y una tabla de «qué hacer si no cuadra». Se puede imprimir (Ctrl + P) y se cierra la pestaña para volver a la caja.
+- **También hay enlaces a la guía** dentro del resumen «¿Cómo se hace?» y en el cuadro de revisión cuando la factura no cuadra («¿Necesita ayuda? Abra la guía paso a paso»).
+- **Nota técnica:** la guía es un archivo de la propia app (`/guias/registrar-factura-de-compra.html`), sin cambios en el servidor ni en la base de datos. Necesita internet para abrirse (como cualquier página de la app que no se haya visto antes).
+
 ## 1.56.1 — 3 dic 2026 — Campos de pares y docenas más anchos en la entrada por factura
 - **Los campos «Pares» y «o docenas» de cada producto se ensancharon** y tienen la letra más grande: en la computadora de la tienda se cortaban los números de 3 cifras («12C» en vez de 120).
 - **Nota técnica:** solo diseño de la pantalla; sin cambios en el servidor ni en la base de datos.

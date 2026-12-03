@@ -32,6 +32,8 @@ if (form.precios === undefined) form.precios = ''; // 'con' | 'sin': cómo trae 
 if (form.iva === undefined) form.iva = 13;
 if (form.totalModo === undefined) form.totalModo = 'sin'; // qué total se copió del papel: 'sin' IVA o 'con' IVA
 const ayuda = ref(false);
+// La guía con fotos vive en los archivos públicos de la app y se abre en otra pestaña (se puede imprimir).
+const urlGuia = `${import.meta.env.BASE_URL}guias/registrar-factura-de-compra.html`;
 const texto = ref('');
 const lineas = toRef(borrador, 'lineas');
 const recuperada = ref(false);
@@ -326,7 +328,12 @@ onMounted(() => {
 
 <template>
   <section class="mb-4 rounded-2xl border-2 border-slate-200 bg-white p-4">
-    <p class="text-lg font-extrabold text-slate-900">Entrada de mercadería por factura</p>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <p class="text-lg font-extrabold text-slate-900">Entrada de mercadería por factura</p>
+      <a :href="urlGuia" target="_blank" rel="noopener" class="inline-flex min-h-10 items-center gap-2 rounded-xl border-2 border-blue-600 bg-blue-50 px-3 text-sm font-extrabold text-blue-800 hover:bg-blue-100">
+        <span class="flex h-6 w-6 items-center justify-center rounded-full bg-blue-600 text-sm text-white">?</span> Ayuda: guía paso a paso con fotos
+      </a>
+    </div>
     <p class="mb-3 text-sm text-slate-600">Registre la factura de compra y lo que llegó: sube el inventario de esta tienda. <b>Usted copia lo que dice el papel y la caja hace las cuentas del IVA.</b> Con eso se actualiza el costo de la tienda.{{ puedePrecios ? ' También puede ajustar los precios 1, 2 y 3: valen para todas las tiendas.' : '' }} No toca el dinero ni el cierre de caja.
       <button type="button" class="ml-1 font-bold text-blue-700 underline" @click="ayuda = !ayuda">{{ ayuda ? 'Ocultar ayuda' : '¿Cómo se hace?' }}</button></p>
     <div v-if="ayuda" class="mb-3 rounded-xl border-2 border-blue-200 bg-blue-50 p-3 text-sm text-blue-950">
@@ -338,6 +345,7 @@ onMounted(() => {
         <li><b>La caja saca sola</b> el costo por par sin IVA (el IVA se quita <b>dividiendo</b> entre 1,13, no restando el 13 %).</li>
         <li><b>Mire el cuadro de abajo:</b> si dice «Cuadra», registre. Si no, le dice qué revisar.</li>
       </ol>
+      <p class="mt-2"><a :href="urlGuia" target="_blank" rel="noopener" class="font-extrabold text-blue-700 underline">Abrir la guía completa con fotos (se puede imprimir)</a></p>
     </div>
     <p v-if="entradasPorEnviar.length" class="mb-2 rounded-xl bg-blue-100 px-3 py-2 text-sm font-semibold text-blue-900">{{ entradasPorEnviar.length }} factura(s) por enviar. Ya cuentan en el inventario y se enviarán solas cuando haya internet.</p>
     <p v-if="fotosPorSubir.length" class="mb-2 rounded-xl bg-blue-100 px-3 py-2 text-sm font-semibold text-blue-900">{{ fotosPorSubir.length }} foto(s) de factura por subir.</p>
@@ -500,6 +508,7 @@ onMounted(() => {
         <ul v-else class="mt-1 list-disc space-y-1 pl-5 text-xs font-bold">
           <li v-for="a in avisos" :key="a">{{ a }}</li>
         </ul>
+        <p v-if="!cuadra" class="mt-2 text-xs"><a :href="urlGuia" target="_blank" rel="noopener" class="font-extrabold text-blue-800 underline">¿Necesita ayuda? Abra la guía paso a paso</a></p>
         <button v-if="parece && !cuadra" type="button" class="mt-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-bold text-white" @click="form.totalModo = parece">{{ parece === 'con' ? 'Sí, es el total CON IVA' : 'Sí, es el total SIN IVA' }}</button>
       </div>
 
