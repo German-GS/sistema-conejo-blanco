@@ -27,6 +27,8 @@ const error = ref('');
 const detalle = ref(null);
 const motivo = ref('');
 const anulando = ref(false);
+// Motivos de siempre: un toque los escribe (se puede completar con quién lo pidió).
+const MOTIVOS_ANULACION = ['Cobro duplicado', 'Producto o código equivocado', 'Precio equivocado', 'Devolución del cliente', 'El cliente no se llevó la compra'];
 
 // Corregir la forma de pago de un tiquete cobrado con otro medio por error (solo mientras su caja siga abierta).
 const MEDIOS_CORREGIBLES = [['efectivo', 'Efectivo'], ['tarjeta', 'Tarjeta'], ['sinpe', 'SINPE Móvil'], ['transferencia', 'Transferencia']];
@@ -155,6 +157,8 @@ async function convertirEnPrueba() {
 }
 async function anular() {
   if (!motivo.value.trim()) return (error.value = 'Escriba el motivo de la anulación.');
+  // Un error de forma de pago se corrige sin anular: el tiquete queda igual y se anota el antes y el después (solo mientras la caja siga abierta).
+  if (puedeCorregirPago.value && /pago|efectivo|tarjeta|voucher|datáfono|datafono/i.test(motivo.value) && !await confirmar('Parece un error de forma de pago. Con «Corregir forma de pago» el tiquete se queda igual y queda anotado el antes y el después; anular lo borra y obliga a cobrar de nuevo.\n\n¿Quiere anular de todos modos?', { aceptar: 'Sí, anular', cancelar: 'No, voy a corregir la forma de pago' })) return;
   if (!await confirmar(`¿Anular el tiquete ${detalle.value.numeroTexto}? Las existencias vuelven a la tienda y se reversa el asiento.`)) return;
   anulando.value = true;
   try {
@@ -248,7 +252,9 @@ async function anular() {
           </div>
         </div>
         <template v-if="detalle.estado === 'vigente' && auth.tienePermiso('pos.gestionar')">
-          <input v-model="motivo" type="text" maxlength="200" placeholder="Motivo de la anulación" class="input mt-3" />
+          <p v-if="puedeCorregirPago" class="mt-3 rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-900">¿Se cobró con el medio equivocado (efectivo en vez de tarjeta, o al revés)? Use <b>Corregir forma de pago</b> en vez de anular: el tiquete se queda igual y queda anotado el antes y el después.</p>
+          <div class="mt-3 flex flex-wrap gap-1.5"><button v-for="m in MOTIVOS_ANULACION" :key="m" type="button" class="rounded-full border border-slate-300 px-2.5 py-0.5 text-xs font-semibold text-slate-700 hover:bg-slate-100" @click="motivo = m">{{ m }}</button></div>
+          <input v-model="motivo" type="text" maxlength="200" placeholder="Motivo de la anulación (y quién la pidió)" class="input mt-2" />
           <button type="button" class="btn-danger mt-2 w-full" :disabled="anulando" @click="anular">{{ anulando ? 'Anulando…' : 'Anular tiquete' }}</button>
         </template>
         <button v-if="auth.esSistema && !detalle.prueba" type="button" class="btn-secondary mt-2 w-full !border-amber-500 !text-amber-700" :disabled="convirtiendo" @click="convertirEnPrueba">{{ convirtiendo ? 'Convirtiendo…' : 'Convertir en prueba (borra sus asientos)' }}</button>

@@ -7,6 +7,15 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.60.0 — 5 dic 2026 — Cobro sin medio de pago marcado de antemano, voucher obligatorio y pestaña «Vigilancia de caja»
+- **El cobro ya no abre con «Efectivo» marcado.** Hay que tocar cómo paga el cliente. Antes, si el cliente pagaba con tarjeta y se confirmaba rápido, el cobro quedaba como efectivo (varias de las anulaciones de estos días fueron por eso). La pantalla tiene los pasos numerados (1. cómo paga, 2. los datos) y, mientras no se elija, un aviso amarillo explica qué hacer.
+- **El botón de confirmar dice el medio elegido**: «CONFIRMAR COBRO EN TARJETA», para que se vea antes de tocarlo.
+- **Efectivo:** hay que escribir cuánto dieron (o tocar «Exacto»). **Tarjeta:** el número del voucher es obligatorio; si ese voucher ya está en otro tiquete vigente se pregunta «¿Está bien así?». También vale en el pago dividido. SINPE y transferencia siguen con comprobante opcional.
+- **El servidor marca el tiquete para revisar** («Revisar:» en el detalle) si una tarjeta llega sin voucher o con un voucher ya usado en otro tiquete de la tienda en los últimos 30 días (por ejemplo, si el cobro se hizo sin internet o con una terminal sin actualizar).
+- **Panel → Panel de tiendas → «Vigilancia de caja» (nueva):** avisos de qué mirar, todas las anulaciones con el tiquete que las reemplazó (mismos productos) y si el cambio fue de efectivo a tarjeta, las formas de pago corregidas, los días con 3 o más anulaciones y la lista de vouchers de tarjeta con descarga en CSV para compararla con el reporte del datáfono. Es solo lectura.
+- **Al anular un tiquete:** si el motivo parece un error de forma de pago y la caja sigue abierta, se sugiere usar «Corregir forma de pago» (el tiquete se queda igual y queda anotado el antes y el después). Hay botones con los motivos de siempre y el campo pide también quién lo pidió.
+- **Nota técnica:** sin cambios en la base de datos. Nuevo `GET /pos/vigilancia` (permiso `pos.ver`). Las ventas que ya estaban en la cola de una terminal sin actualizar se aceptan igual (el servidor solo las marca).
+
 ## 1.59.0 — 3 dic 2026 — Entrada por factura: se elige la unidad y qué número se copia, y las preguntas del IVA quedan separadas
 - **Cada producto de la factura se anota en dos pasos claros.** **A. ¿Cuántos llegaron?**: se elige cómo los cuenta el papel, «Pares/Piezas…» (la unidad del producto) o «Docenas», y la caja muestra «= 60 pares». **B. ¿Qué número copia del papel?**: «El total de la línea» o «El precio de 1 unidad» (para lo que viene por unidad, como boxers o ropa interior). La caja saca el costo de 1 unidad sin IVA en cualquiera de los dos casos.
 - **Etiqueta de color en cada número:** «precio CON IVA» (amarillo) o «precio SIN IVA» (verde), según lo que se contestó arriba.

@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { avisosDeTarjeta } from './vigilancia-tienda.util.js';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { PosVenta, ESTADO_POS_VENTA } from './pos-venta.entity.js';
@@ -554,7 +555,20 @@ export class PosService {
     // Control de precios: la terminal cobra con el catálogo que tenía guardado; si el precio no coincide con el actual, queda marcado.
     const alertasNc = await this.notasCredito.aplicarEnVenta(manager, tienda.id, v.pagos);
     const distintos = lineas.filter((x) => x.lista === 'detalle' && (x.variante.precioTienda === null || Math.abs(Number(x.variante.precioTienda) - redondear(x.l.precioUnitario)) > 0.001)).length;
-    const alerta = [distintos ? `${distintos} línea(s) con precio distinto al de tienda actual` : null, ...alertasLista, ...alertasNc, ...rebajas].filter(Boolean).join(' · ') || null;
+    // Tarjeta sin número de voucher, o con un voucher que ya está en otro tiquete vigente de la tienda: queda marcado para revisar.
+    const vouchers = [...new Set(v.pagos.filter((p) => p.medio === 'tarjeta' && p.referencia?.trim()).map((p) => p.referencia!.trim()))];
+    const repetidos = new Map<string, string>();
+    if (vouchers.length) {
+      const filas: Array<{ referencia: string; numero: number }> = await manager.query(
+        `SELECT p.referencia, v2.numero FROM pos_pagos p JOIN pos_ventas v2 ON v2.id = p.venta_id
+         WHERE p.medio = 'tarjeta' AND p.referencia = ANY($1::text[]) AND v2.ubicacion_id = $2 AND v2.estado = 'vigente' AND NOT v2.es_prueba AND v2.id <> $3
+           AND v2.fecha > now() - interval '30 days'`,
+        [vouchers, tienda.id, v.id],
+      );
+      for (const f of filas) repetidos.set(f.referencia, numeroTexto(tienda.codigo, f.numero));
+    }
+    const alertasTarjeta = avisosDeTarjeta(v.pagos, repetidos);
+    const alerta = [distintos ? `${distintos} línea(s) con precio distinto al de tienda actual` : null, ...alertasLista, ...alertasNc, ...alertasTarjeta, ...rebajas].filter(Boolean).join(' · ').slice(0, 200) || null;
     const cajeroId = await this.cajeroValido(v.cajeroId, usuarioId);
     const cajaId = v.cajaId && (await manager.exists(PosCaja, { where: { id: v.cajaId } })) ? v.cajaId : null;
 

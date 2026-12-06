@@ -16,6 +16,7 @@ import { PerfilesTiendaService } from './perfiles-tienda.service.js';
 import { NotasCreditoTiendaService } from './notas-credito-tienda.service.js';
 import { EntradasFacturaService } from './entradas-factura.service.js';
 import { AnalisisTiendaService } from './analisis-tienda.service.js';
+import { VigilanciaTiendaService } from './vigilancia-tienda.service.js';
 import { ImpresionTiendaService } from './impresion-tienda.service.js';
 import { UnidadesVentaService } from './unidades-venta.service.js';
 import { ProductosTiendaService } from './productos-tienda.service.js';
@@ -38,6 +39,7 @@ export class PosController {
     private readonly notasCredito: NotasCreditoTiendaService,
     private readonly entradasFactura: EntradasFacturaService,
     private readonly analisisTienda: AnalisisTiendaService,
+    private readonly vigilancia: VigilanciaTiendaService,
     private readonly impresionTienda: ImpresionTiendaService,
     private readonly unidadesVenta: UnidadesVentaService,
     private readonly productosTienda: ProductosTiendaService,
@@ -212,6 +214,14 @@ export class PosController {
   @RequirePermissions(Permiso.POS_VER)
   resumenTiendas(@Query() q: Record<string, string>) {
     return this.pos.resumenTiendas({ desde: q.desde, hasta: q.hasta });
+  }
+
+  // Vigilancia de la caja: anulaciones, correcciones de forma de pago y vouchers de tarjeta (solo lectura, para el panel).
+  @Get('vigilancia')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions(Permiso.POS_VER)
+  vigilanciaCaja(@Query() q: Record<string, string>) {
+    return this.vigilancia.vigilancia({ desde: q.desde, hasta: q.hasta, ubicacionId: q.ubicacionId });
   }
 
   // Análisis de ventas de las tiendas (productos más vendidos, volumen, horas pico, etc.). Solo para el panel de administración.

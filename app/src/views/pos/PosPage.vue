@@ -483,17 +483,25 @@ const MEDIOS = [
 // Qué tiene que hacer la persona según cómo paga el cliente (en palabras sencillas).
 const INSTRUCCION = {
   efectivo: ['Cobre en efectivo', ['Reciba el dinero del cliente.', 'Escriba cuánto le dieron (o toque el billete).', 'Dé el VUELTO que le indica el sistema y entregue el tiquete.']],
-  tarjeta: ['Cobre en el datáfono', ['Cobre el monto en el datáfono.', 'Si el datáfono dice APROBADO, toque CONFIRMAR COBRO.', 'Si lo RECHAZÓ, NO confirme: pida otra forma de pago.']],
+  tarjeta: ['Cobre en el datáfono', ['Cobre el monto en el datáfono.', 'Si dice APROBADO, escriba abajo el número del voucher.', 'Toque CONFIRMAR COBRO. Si lo RECHAZÓ, NO confirme: pida otra forma de pago.']],
   sinpe: ['Cobro por SINPE Móvil', ['Pídale al cliente que haga el SINPE por el monto exacto.', 'Revise en SU celular que el dinero YA LLEGÓ.', 'Solo entonces toque CONFIRMAR COBRO.']],
   nota_credito: ['Pago con nota de crédito', ['Escriba el código de la nota (por ejemplo NC-T01-000001).', 'Revise que tenga saldo suficiente para el monto.', 'Solo entonces toque CONFIRMAR COBRO.']],
   transferencia: ['Cobro por transferencia', ['Pídale al cliente que haga la transferencia por el monto exacto.', 'Revise que el dinero YA LLEGÓ a la cuenta.', 'Solo entonces toque CONFIRMAR COBRO.']],
 };
 const dividido = ref(false);
+// El botón de confirmar dice con qué medio se va a anotar el cobro, para que se vea antes de tocarlo.
+const textoConfirmar = computed(() => {
+  const medios = [...new Set(pagos.value.map((p) => p.medio).filter(Boolean))];
+  if (!medios.length || pagos.value.some((p) => !p.medio)) return 'ELIJA CÓMO PAGA EL CLIENTE';
+  const nombres = medios.map((m) => (MEDIOS.find((x) => x[0] === m)?.[1] ?? m).toUpperCase());
+  return `CONFIRMAR COBRO EN ${nombres.join(' + ')} (F12)`;
+});
 function elegirMedio(m) {
   const p = pagos.value[0];
   p.medio = m;
   p.recibido = '';
   p.referencia = '';
+  errorCobro.value = '';
 }
 const pagado = computed(() => Math.round(pagos.value.reduce((a, p) => a + (Number(p.monto) || 0), 0) * 100) / 100);
 const faltante = computed(() => Math.round((total.value - pagado.value) * 100) / 100);
@@ -506,7 +514,8 @@ function abrirCobro() {
     return;
   }
   errorCobro.value = '';
-  pagos.value = [{ medio: 'efectivo', monto: total.value, referencia: '', recibido: '' }];
+  // Sin medio marcado: la persona tiene que tocar cómo paga el cliente (antes abría en efectivo y los cobros con tarjeta quedaban como efectivo).
+  pagos.value = [{ medio: '', monto: total.value, referencia: '', recibido: '' }];
   dividido.value = false;
   cobrando.value = true;
 }
@@ -521,13 +530,27 @@ function billete(p, v) {
 }
 const RAPIDOS = [1000, 2000, 5000, 10000, 20000, 50000];
 
+// Nombre del tiquete (vigente, de esta terminal) que ya trae ese número de voucher; sirve para avisar si se repite.
+function tiqueteConVoucher(ref) {
+  const r = String(ref ?? '').trim();
+  if (!r) return null;
+  const v = pos.ventas.find((x) => !x.anulada && !x.esPrueba && x.pagos?.some((p) => p.medio === 'tarjeta' && String(p.referencia ?? '').trim() === r));
+  return v ? numeroTexto(v) : null;
+}
 async function confirmarCobro() {
   errorCobro.value = '';
   for (const p of pagos.value) {
+    if (!p.medio) return (errorCobro.value = dividido.value ? 'Elija la forma de pago de cada renglón.' : 'Primero toque cómo paga el cliente: Efectivo, Tarjeta…');
     if (!(Number(p.monto) > 0)) return (errorCobro.value = 'Cada forma de pago debe tener un monto.');
-    if (p.medio === 'efectivo' && p.recibido !== '' && Number(p.recibido) < Number(p.monto)) return (errorCobro.value = 'El efectivo recibido es menor que el monto.');
+    if (p.medio === 'efectivo' && (p.recibido === '' || p.recibido === null || p.recibido === undefined)) return (errorCobro.value = 'Escriba cuánto dinero le dieron (o toque «Exacto»).');
+    if (p.medio === 'efectivo' && Number(p.recibido) < Number(p.monto)) return (errorCobro.value = 'El efectivo recibido es menor que el monto.');
+    if (p.medio === 'tarjeta' && !String(p.referencia ?? '').trim()) return (errorCobro.value = 'Escriba el número del voucher que sale en el datáfono.');
   }
   if (Math.abs(faltante.value) > 0.001) return (errorCobro.value = faltante.value > 0 ? `Faltan ${formatearColones(faltante.value)}.` : `Los pagos se pasan por ${formatearColones(-faltante.value)}.`);
+  for (const p of pagos.value.filter((x) => x.medio === 'tarjeta')) {
+    const otro = tiqueteConVoucher(p.referencia);
+    if (otro && !(await confirmar(`El voucher ${String(p.referencia).trim()} ya está en el tiquete ${otro}. Revise el número que sale en el datáfono.\n\n¿Está bien así?`, { aceptar: 'Sí, está bien', cancelar: 'No, voy a revisarlo' }))) return;
+  }
   guardando.value = true;
   try {
     const venta = await cobrar(
@@ -1303,15 +1326,20 @@ watch(
         </div>
 
         <template v-if="!dividido">
-          <p class="mt-4 text-lg font-bold">¿Cómo paga el cliente?</p>
+          <p class="mt-4 text-lg font-bold"><span class="mr-2 inline-flex size-7 items-center justify-center rounded-full bg-slate-800 text-base text-white">1</span>¿Cómo paga el cliente?</p>
           <div class="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">
             <button v-for="m in MEDIOS" :key="m[0]" type="button" class="flex flex-col items-center gap-1 rounded-2xl border-2 px-2 py-4 text-base font-extrabold transition" :class="pagos[0].medio === m[0] ? 'border-blue-600 bg-blue-600 text-white shadow-sm' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'" @click="elegirMedio(m[0])"><component :is="m[2]" class="size-8" /> {{ m[1] }}</button>
           </div>
-          <div class="mt-4 rounded-2xl bg-blue-600 p-4 text-white">
-            <p class="text-lg font-extrabold">{{ INSTRUCCION[pagos[0].medio][0] }}</p>
+          <div v-if="!pagos[0].medio" class="mt-4 rounded-2xl border-2 border-amber-400 bg-amber-50 p-4 text-amber-900">
+            <p class="text-lg font-extrabold">Toque arriba cómo paga el cliente</p>
+            <p class="text-base">Antes de cobrar hay que elegir si paga en <b>efectivo</b> o con <b>tarjeta</b>. Así el dinero queda bien anotado.</p>
+          </div>
+          <div v-else class="mt-4 rounded-2xl bg-blue-600 p-4 text-white">
+            <p class="text-lg font-extrabold"><span class="mr-2 inline-flex size-7 items-center justify-center rounded-full bg-white text-base text-blue-700">2</span>{{ INSTRUCCION[pagos[0].medio][0] }}</p>
             <ol class="mt-1 list-decimal space-y-0.5 pl-6 text-base"><li v-for="(paso, i) in INSTRUCCION[pagos[0].medio][1]" :key="i">{{ paso }}</li></ol>
           </div>
-          <template v-if="pagos[0].medio === 'efectivo'">
+          <template v-if="!pagos[0].medio" />
+          <template v-else-if="pagos[0].medio === 'efectivo'">
             <p class="mt-4 text-lg font-bold">¿Cuánto dinero le dieron?</p>
             <input v-model="pagos[0].recibido" type="number" min="0" step="1" placeholder="Escriba el monto" class="mt-1 w-full rounded-2xl border-2 border-slate-300 px-4 py-4 text-3xl font-extrabold outline-none focus:border-blue-500" aria-label="Efectivo recibido" />
             <div class="mt-2 flex flex-wrap gap-2">
@@ -1320,7 +1348,10 @@ watch(
             </div>
             <p v-if="pagos[0].recibido !== '' && Number(pagos[0].recibido) < Number(pagos[0].monto)" class="mt-3 rounded-2xl bg-red-100 px-5 py-3 text-lg font-bold text-red-700">Lo que le dieron NO alcanza: faltan {{ formatearColones(Number(pagos[0].monto) - Number(pagos[0].recibido)) }}.</p>
           </template>
-          <input v-else v-model="pagos[0].referencia" type="text" maxlength="60" :placeholder="pagos[0].medio === 'tarjeta' ? 'Número del voucher (opcional)' : pagos[0].medio === 'nota_credito' ? 'Código de la nota de crédito (NC-T01-000001)' : 'Número de comprobante (opcional)'" class="mt-4 w-full rounded-2xl border-2 border-slate-300 px-4 py-3 text-lg outline-none focus:border-blue-500" />
+          <template v-else>
+          <p v-if="pagos[0].medio === 'tarjeta'" class="mt-4 text-lg font-bold">Número del voucher (sale en el datáfono)</p>
+          <input v-model="pagos[0].referencia" type="text" maxlength="60" :inputmode="pagos[0].medio === 'tarjeta' ? 'numeric' : 'text'" :class="pagos[0].medio === 'tarjeta' && !pagos[0].referencia ? '!border-amber-400' : ''" :placeholder="pagos[0].medio === 'tarjeta' ? 'Escriba el número del voucher (obligatorio)' : pagos[0].medio === 'nota_credito' ? 'Código de la nota de crédito (NC-T01-000001)' : 'Número de comprobante (opcional)'" class="mt-4 w-full rounded-2xl border-2 border-slate-300 px-4 py-3 text-lg outline-none focus:border-blue-500" />
+          </template>
           <button type="button" class="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-blue-400 bg-blue-50 px-4 py-3 text-lg font-bold text-blue-700 transition hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-200" @click="dividido = true"><Wallet class="size-5" /> Pagar con dos formas (dividir el pago)</button>
         </template>
 
@@ -1328,24 +1359,24 @@ watch(
           <p class="mt-4 text-lg font-bold">Pago dividido: agregue cada forma de pago hasta cubrir el total.</p>
           <div v-for="(p, i) in pagos" :key="i" class="mt-3 rounded-2xl border-2 border-slate-200 p-3">
             <div class="flex items-center gap-2">
-              <select v-model="p.medio" class="input !w-auto"><option v-for="m in MEDIOS" :key="m[0]" :value="m[0]">{{ m[1] }}</option></select>
+              <select v-model="p.medio" class="input !w-auto" :class="p.medio ? '' : '!border-amber-400'"><option value="" disabled>Elija…</option><option v-for="m in MEDIOS" :key="m[0]" :value="m[0]">{{ m[1] }}</option></select>
               <input v-model="p.monto" type="number" min="0" step="0.01" class="input" aria-label="Monto" />
               <button v-if="pagos.length > 1" type="button" class="p-1 text-slate-500 hover:text-red-600" aria-label="Quitar pago" @click="quitarPago(i)"><Trash2 class="size-5" /></button>
             </div>
-            <input v-if="p.medio === 'efectivo'" v-model="p.recibido" type="number" min="0" step="1" placeholder="Efectivo que le dieron" class="input mt-2" aria-label="Efectivo recibido" />
-            <input v-else v-model="p.referencia" type="text" maxlength="60" :placeholder="p.medio === 'nota_credito' ? 'Código de la nota de crédito (NC-T01-000001)' : 'Voucher o comprobante (opcional)'" class="input mt-2" />
+            <input v-if="p.medio === 'efectivo'" v-model="p.recibido" type="number" min="0" step="1" placeholder="Efectivo que le dieron (obligatorio)" class="input mt-2" aria-label="Efectivo recibido" />
+            <input v-else-if="p.medio" v-model="p.referencia" type="text" maxlength="60" :inputmode="p.medio === 'tarjeta' ? 'numeric' : 'text'" :placeholder="p.medio === 'nota_credito' ? 'Código de la nota de crédito (NC-T01-000001)' : p.medio === 'tarjeta' ? 'Número del voucher (obligatorio)' : 'Comprobante (opcional)'" class="input mt-2" />
             <p v-if="p.medio === 'efectivo' && p.recibido !== '' && Number(p.recibido) >= Number(p.monto)" class="mt-1 text-lg font-bold text-green-700">Vuelto: {{ formatearColones(Number(p.recibido) - Number(p.monto)) }}</p>
           </div>
           <div class="mt-2 flex flex-wrap items-center gap-2"><span class="text-base text-slate-500">Agregar:</span><button v-for="m in MEDIOS" :key="m[0]" type="button" class="rounded-xl border-2 border-slate-300 px-3 py-1.5 text-base font-semibold hover:bg-slate-100" @click="agregarPago(m[0])">+ {{ m[1] }}</button></div>
           <p class="mt-2 text-lg font-bold" :class="Math.abs(faltante) < 0.005 ? 'text-green-700' : 'text-amber-700'">{{ Math.abs(faltante) < 0.005 ? 'El pago cubre el total.' : faltante > 0 ? `Todavía faltan ${formatearColones(faltante)}` : `Se pasa por ${formatearColones(-faltante)}` }}</p>
-          <button type="button" class="mt-1 text-base font-semibold text-slate-500 underline" @click="dividido = false; pagos = [{ medio: 'efectivo', monto: total, referencia: '', recibido: '' }]">Volver a una sola forma de pago</button>
+          <button type="button" class="mt-1 text-base font-semibold text-slate-500 underline" @click="dividido = false; pagos = [{ medio: '', monto: total, referencia: '', recibido: '' }]">Volver a una sola forma de pago</button>
         </template>
 
         <label class="mt-3 flex items-center gap-2 text-base"><input type="checkbox" class="size-5" :checked="pos.imprimirAuto" @change="guardarImprimirAuto($event.target.checked)" /> Imprimir el tiquete al cobrar</label>
         </div>
         <div class="shrink-0 rounded-b-3xl border-t border-slate-200 bg-white px-6 pb-4 pt-3">
           <p v-if="errorCobro" class="mb-2 rounded-xl bg-red-100 px-4 py-3 text-lg font-bold text-red-700">{{ errorCobro }}</p>
-          <button type="button" class="w-full rounded-2xl bg-green-600 py-5 text-2xl font-extrabold text-white shadow-sm hover:bg-green-700 disabled:bg-slate-300" :disabled="guardando" @click="confirmarCobro">{{ guardando ? 'Guardando…' : 'CONFIRMAR COBRO (F12)' }}</button>
+          <button type="button" class="w-full rounded-2xl bg-green-600 py-5 text-2xl font-extrabold text-white shadow-sm hover:bg-green-700 disabled:bg-slate-300" :class="pagos.some((p) => !p.medio) ? '!bg-slate-400 hover:!bg-slate-500' : ''" :disabled="guardando" @click="confirmarCobro">{{ guardando ? 'Guardando…' : textoConfirmar }}</button>
           <button type="button" class="mt-1 w-full py-1.5 text-base font-semibold text-slate-500 hover:text-slate-800" @click="cobrando = false">Volver al tiquete</button>
         </div>
       </div>
