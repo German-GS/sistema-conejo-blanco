@@ -7,6 +7,11 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.61.0 — 8 dic 2026 — Botón «Editar» en Gastos de tienda, con el antes y el después anotados
+- **Panel de tiendas → Gastos de tienda:** cada gasto con constancia tiene un botón **Editar** (solo para quien gestiona el POS). Permite corregir descripción, proveedor, número y fecha de la factura, monto y tipo.
+- **Siempre pide el motivo** de la corrección y deja anotado en **Actividad** lo que había antes y lo que quedó después («Gasto corregido»), con quién lo corrigió y cuándo.
+- Solo se pueden corregir los gastos «solo constancia»; no toca asientos ni el efectivo esperado del cierre (esos gastos no los tienen). La caja de la tienda no cambia.
+
 ## 1.60.0 — 5 dic 2026 — Cobro sin medio de pago marcado de antemano, voucher obligatorio y pestaña «Vigilancia de caja»
 - **El cobro ya no abre con «Efectivo» marcado.** Hay que tocar cómo paga el cliente. Antes, si el cliente pagaba con tarjeta y se confirmaba rápido, el cobro quedaba como efectivo (varias de las anulaciones de estos días fueron por eso). La pantalla tiene los pasos numerados (1. cómo paga, 2. los datos) y, mientras no se elija, un aviso amarillo explica qué hacer.
 - **El botón de confirmar dice el medio elegido**: «CONFIRMAR COBRO EN TARJETA», para que se vea antes de tocarlo.

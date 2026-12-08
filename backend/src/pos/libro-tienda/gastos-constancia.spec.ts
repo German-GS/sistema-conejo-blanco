@@ -5,6 +5,7 @@ import { ESTADOS_GASTO_QUE_DESCUENTAN, LibroTiendaService } from './libro-tienda
 // Gastos de la caja: desde la 1.49.0 son solo constancia (sin asiento ni efecto en el cierre). Decisión de la empresa, 30-nov-2026.
 function crear(opciones: { modoPrueba?: boolean; gasto?: Record<string, unknown> } = {}) {
   const guardados: Array<Record<string, unknown>> = [];
+  const actualizados: Array<Record<string, unknown>> = [];
   const gastoRepo = {
     create: (d: Record<string, unknown>) => d,
     save: async (d: Record<string, unknown>) => {
@@ -12,16 +13,21 @@ function crear(opciones: { modoPrueba?: boolean; gasto?: Record<string, unknown>
       return d;
     },
     findOne: async () => opciones.gasto ?? null,
+    findOneOrFail: async () => opciones.gasto,
+    update: async (_id: string, d: Record<string, unknown>) => {
+      actualizados.push(d);
+    },
   };
+  const actividad = { registrarPanel: vi.fn() };
   const cajaRepo = { findOne: async () => ({ id: 'caja-1', esPrueba: false }) };
   const dataSource = {
     query: async () => [{ modoPrueba: Boolean(opciones.modoPrueba) }],
     transaction: vi.fn(),
   };
   const servicio = new LibroTiendaService(
-    {} as never, gastoRepo as never, {} as never, cajaRepo as never, {} as never, {} as never, {} as never, {} as never, dataSource as never,
+    {} as never, gastoRepo as never, {} as never, cajaRepo as never, {} as never, { findOne: async () => ({ nombre: 'Soxlandia' }) } as never, {} as never, {} as never, dataSource as never, actividad as never,
   );
-  return { servicio, guardados, dataSource };
+  return { servicio, guardados, dataSource, actualizados, actividad };
 }
 
 const base = { ubicacionId: 'u1', categoria: '5915', monto: 6000, descripcion: 'Servicio de seguridad nocturna', proveedor: 'Seguridad SA', numeroFactura: '5755' };
@@ -73,5 +79,32 @@ describe('qué gastos descuentan del cierre', () => {
     expect(ESTADOS_GASTO_QUE_DESCUENTAN).toContain('aprobado');
     expect(ESTADOS_GASTO_QUE_DESCUENTAN).not.toContain('constancia');
     expect(ESTADOS_GASTO_QUE_DESCUENTAN).not.toContain('rechazado');
+  });
+});
+
+describe('corregir un gasto con constancia', () => {
+  const gasto = { id: 'g1', ubicacionId: 'u1', estado: 'constancia', categoria: '5915', proveedor: 'Seguridad SA', numeroFactura: '5608', fechaFactura: null, monto: '6000.00', descripcion: 'SERVICIO ( AGUINALDO )' };
+  const cambio = { categoria: '5915', monto: 6000, descripcion: 'SERVICIO DE SEGURIDAD NOCTURNA', proveedor: 'Seguridad SA', numeroFactura: '5608', motivo: 'No era aguinaldo' };
+
+  it('guarda el cambio y anota el antes y el después', async () => {
+    const { servicio, actualizados, actividad } = crear({ gasto });
+    await servicio.editarGastoConstancia('a1', 'g1', cambio);
+    expect(actualizados[0]).toMatchObject({ descripcion: 'SERVICIO DE SEGURIDAD NOCTURNA', monto: '6000.00' });
+    const reg = actividad.registrarPanel.mock.calls[0][0];
+    expect(reg.tipo).toBe('gasto_corregido');
+    expect(reg.detalle).toContain('«SERVICIO ( AGUINALDO )» → «SERVICIO DE SEGURIDAD NOCTURNA»');
+    expect(reg.detalle).toContain('Motivo: No era aguinaldo');
+  });
+
+  it('exige motivo y algún cambio', async () => {
+    const { servicio, actualizados } = crear({ gasto });
+    await expect(servicio.editarGastoConstancia('a1', 'g1', { ...cambio, motivo: ' ' })).rejects.toThrow(/motivo/i);
+    await expect(servicio.editarGastoConstancia('a1', 'g1', { ...cambio, descripcion: 'SERVICIO ( AGUINALDO )' })).rejects.toThrow(/cambios/i);
+    expect(actualizados).toHaveLength(0);
+  });
+
+  it('no corrige gastos que no son constancia', async () => {
+    const { servicio } = crear({ gasto: { ...gasto, estado: 'aprobado' } });
+    await expect(servicio.editarGastoConstancia('a1', 'g1', cambio)).rejects.toThrow(/constancia/i);
   });
 });

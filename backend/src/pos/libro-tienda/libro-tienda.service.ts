@@ -7,8 +7,10 @@ import { Ubicacion } from '../../ubicaciones/ubicacion.entity.js';
 import { Usuario } from '../../usuarios/usuario.entity.js';
 import { Rol } from '../../common/enums/rol.enum.js';
 import { hoyISO } from '../../common/utils/fecha.util.js';
+import { ActividadTiendaService } from '../../actividad-tienda/actividad-tienda.service.js';
 import { PosCaja } from '../pos-caja.entity.js';
 import { CATEGORIAS_GASTO, CUENTA_TIENDA, CUENTAS_TIENDA, type LineaTienda, consolidarLineas } from './cuentas-tienda.js';
+import { cambiosDeGasto, detalleDeCorreccion } from './gasto-edicion.util.js';
 import { PosDeposito, PosGasto, TiendaAsiento, TiendaAsientoLinea } from './libro-tienda.entities.js';
 
 const ZONA = 'America/Costa_Rica';
@@ -30,6 +32,7 @@ export class LibroTiendaService {
     @InjectRepository(Usuario) private readonly usuarioRepo: Repository<Usuario>,
     private readonly contabilidad: ContabilidadService,
     private readonly dataSource: DataSource,
+    private readonly actividad: ActividadTiendaService,
   ) {}
 
   // ---------------------------------------------------------------- Asientos (núcleo)
@@ -182,6 +185,37 @@ export class LibroTiendaService {
       registradoPorId: usuario.id,
     });
     return this.gastoRepo.save(gasto);
+  }
+
+  // Corrige un gasto con constancia (solo administración). No toca asientos ni el cierre: la constancia no los tiene.
+  async editarGastoConstancia(
+    usuarioId: string,
+    id: string,
+    dto: { categoria: string; monto: number; descripcion: string; proveedor: string; numeroFactura: string; fechaFactura?: string; motivo: string },
+  ): Promise<PosGasto> {
+    const g = await this.gastoRepo.findOne({ where: { id } });
+    if (!g) throw new NotFoundException('El gasto no existe.');
+    if (g.estado !== 'constancia') throw new BadRequestException('Solo se pueden corregir los gastos registrados como constancia.');
+    if (!(CATEGORIAS_GASTO as readonly string[]).includes(dto.categoria)) throw new BadRequestException('La categoría del gasto no es válida.');
+    if (!(dto.monto > 0)) throw new BadRequestException('El monto del gasto debe ser mayor que cero.');
+    const proveedor = dto.proveedor?.trim();
+    const numeroFactura = dto.numeroFactura?.trim();
+    const descripcion = dto.descripcion?.trim();
+    const motivo = dto.motivo?.trim();
+    if (!proveedor) throw new BadRequestException('Indique el proveedor del gasto.');
+    if (!numeroFactura) throw new BadRequestException('Indique el número de la factura del gasto.');
+    if (!descripcion || descripcion.length < 3) throw new BadRequestException('Describa el gasto en al menos 3 letras.');
+    if (!motivo || motivo.length < 5) throw new BadRequestException('Escriba el motivo de la corrección.');
+    if (dto.fechaFactura && !FECHA.test(dto.fechaFactura)) throw new BadRequestException('La fecha de la factura no es válida.');
+    const nombreCategoria = (c: string) => CUENTAS_TIENDA[c]?.nombre?.replace(/^Gasto: /, '') ?? c;
+    const antes = { categoria: g.categoria, proveedor: g.proveedor ?? '', numeroFactura: g.numeroFactura ?? '', fechaFactura: g.fechaFactura ?? null, monto: Number(g.monto), descripcion: g.descripcion };
+    const despues = { categoria: dto.categoria, proveedor: proveedor.slice(0, 120), numeroFactura: numeroFactura.slice(0, 60), fechaFactura: dto.fechaFactura || null, monto: cent(dto.monto), descripcion: descripcion.slice(0, 200) };
+    const cambios = cambiosDeGasto(antes, despues, nombreCategoria);
+    if (!cambios.length) throw new BadRequestException('No hay cambios que guardar.');
+    await this.gastoRepo.update(g.id, { ...despues, monto: despues.monto.toFixed(2) });
+    const tienda = (await this.ubicacionRepo.findOne({ where: { id: g.ubicacionId } }))?.nombre ?? 'la tienda';
+    await this.actividad.registrarPanel({ ubicacionId: g.ubicacionId, usuarioId, tipo: 'gasto_corregido', detalle: detalleDeCorreccion(tienda, despues.numeroFactura, cambios, motivo) });
+    return this.gastoRepo.findOneOrFail({ where: { id: g.id } });
   }
 
   async aprobarGasto(usuarioId: string, id: string): Promise<PosGasto> {

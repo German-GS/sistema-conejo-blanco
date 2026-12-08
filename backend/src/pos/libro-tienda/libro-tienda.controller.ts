@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { Modulo } from '../../auth/decorators/modulo.decorator.js';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../../auth/guards/roles.guard.js';
@@ -10,7 +10,7 @@ import type { UsuarioAutenticado } from '../../auth/usuario-autenticado.interfac
 import { Permiso } from '../../common/enums/permiso.enum.js';
 import { Rol } from '../../common/enums/rol.enum.js';
 import { LibroTiendaService } from './libro-tienda.service.js';
-import { RechazarGastoDto, RegistrarDepositoDto, RegistrarGastoDto } from './dto.js';
+import { ActualizarGastoDto, RechazarGastoDto, RegistrarDepositoDto, RegistrarGastoDto } from './dto.js';
 
 // Libro propio de cada tienda: cierres, gastos, ingresos, depósitos y la verificación de la consolidación.
 @Modulo('pos')
@@ -42,6 +42,14 @@ export class LibroTiendaController {
   @RequirePermissions(Permiso.POS_GESTIONAR)
   aprobarGasto(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() usuario: UsuarioAutenticado) {
     return this.libro.aprobarGasto(usuario.id, id);
+  }
+
+  // Corregir un gasto con constancia: queda anotado el antes y el después en la actividad de la tienda.
+  @Patch('gastos/:id')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions(Permiso.POS_GESTIONAR)
+  editarGasto(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ActualizarGastoDto, @CurrentUser() usuario: UsuarioAutenticado) {
+    return this.libro.editarGastoConstancia(usuario.id, id, dto);
   }
 
   @Post('gastos/:id/rechazar')

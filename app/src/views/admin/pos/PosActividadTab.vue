@@ -28,6 +28,7 @@ const TIPOS = {
   caja_abierta: ['Caja abierta', 'normal'],
   caja_cerrada: ['Caja cerrada', 'normal'],
   gasto_registrado: ['Gasto con constancia', 'normal'],
+  gasto_corregido: ['Gasto corregido', 'atencion'],
   producto_creado: ['Producto creado desde la caja', 'normal'],
   inventario_ajustado_panel: ['Inventario ajustado desde el Panel', 'atencion'],
   tienda_creada: ['Tienda nueva creada', 'atencion'],
