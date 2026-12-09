@@ -5,7 +5,7 @@ import { api, ApiError } from '../../../lib/api.js';
 import { useAuthStore } from '../../../stores/auth.js';
 import { descargarCsv } from '../../../lib/csv.js';
 import { fechaHoyISO, formatearColones, formatearFechaHora } from '../../../lib/format.js';
-import { textoCantidad, textoTotales } from '../../../lib/unidades.js';
+import { textoCantidad, textoTotales, UNIDADES, nombreUnidad } from '../../../lib/unidades.js';
 
 // Historial de las facturas de compra que se registraron en las cajas: qué llegó, a qué costo y qué precios se aplicaron.
 defineProps({ ubicaciones: { type: Array, default: () => [] } });
@@ -100,6 +100,7 @@ function corregir(e) {
       nombre: etiqueta(l),
       descripcion: l.nombre,
       unidad: l.unidad,
+      unidadNueva: l.unidad,
       paresAntes: l.pares,
       costoAntes: l.costo,
       totalLinea: redondear2(l.pares * (l.costo ?? 0)),
@@ -116,7 +117,8 @@ function alCantidad(f) {
 const sumaCorr = computed(() => (corr.value ? redondear2(corr.value.filas.reduce((t, f) => t + (Math.round(Number(f.cantidad)) || 0) * (Number(f.costo) || 0), 0)) : 0));
 const paresCorr = computed(() => (corr.value ? corr.value.filas.reduce((t, f) => t + (Math.round(Number(f.cantidad)) || 0), 0) : 0));
 const cuadraCorr = computed(() => corr.value && Math.abs(sumaCorr.value - corr.value.monto) <= Math.max(1, paresCorr.value * 0.005) + 1e-9);
-const hayCambiosCorr = computed(() => corr.value?.filas.some((f) => Math.round(Number(f.cantidad)) !== f.paresAntes || Math.abs((Number(f.costo) || 0) - (f.costoAntes ?? 0)) > 0.004));
+const hayCambiosCorr = computed(() => corr.value?.filas.some((f) => Math.round(Number(f.cantidad)) !== f.paresAntes || Math.abs((Number(f.costo) || 0) - (f.costoAntes ?? 0)) > 0.004 || f.unidadNueva !== f.unidad));
+const cambioUnidad = computed(() => Boolean(corr.value?.filas.some((f) => f.unidadNueva !== f.unidad)));
 
 async function guardarCorreccion() {
   const c = corr.value;
@@ -127,7 +129,7 @@ async function guardarCorreccion() {
   guardando.value = true;
   try {
     const r = await api.patch(`/pos/entradas-factura-historial/${c.id}`, {
-      lineas: c.filas.map((f) => ({ varianteId: f.varianteId, cantidad: Math.round(Number(f.cantidad)), costo: Number(f.costo) })),
+      lineas: c.filas.map((f) => ({ varianteId: f.varianteId, cantidad: Math.round(Number(f.cantidad)), costo: Number(f.costo), unidad: f.unidadNueva })),
       motivo: c.motivo.trim(),
     });
     corr.value = null;
@@ -220,7 +222,7 @@ function exportar() {
             <div class="mt-2 flex flex-wrap items-center gap-3">
               <button v-if="e.tieneFoto" type="button" class="text-sm font-bold text-blue-700 underline" @click="verFoto(e)">Ver foto de la factura</button>
               <p v-else class="text-xs text-slate-500">Sin foto de la factura.</p>
-              <button v-if="puedeCorregir && !e.prueba" type="button" class="btn-secondary !px-3 !py-1 !text-sm" @click="corregir(e)">Corregir cantidades y costos</button>
+              <button v-if="puedeCorregir && !e.prueba" type="button" class="btn-secondary !px-3 !py-1 !text-sm" @click="corregir(e)">Corregir cantidades, costos y unidad</button>
             </div>
           </div>
         </div>
@@ -240,7 +242,10 @@ function exportar() {
           <div v-for="f in corr.filas" :key="f.varianteId" class="rounded-lg border border-slate-200 p-3">
             <p class="font-bold">{{ f.nombre }}<span class="block text-xs font-normal text-slate-500">{{ f.descripcion }} · antes: {{ textoCantidad(f.paresAntes, f.unidad) }} a {{ dinero(f.costoAntes) }}</span></p>
             <div class="mt-2 flex flex-wrap items-end gap-3">
-              <label class="flex flex-col text-xs font-semibold text-slate-600">Cantidad ({{ f.unidad }})
+              <label class="flex flex-col text-xs font-semibold text-slate-600">Unidad de venta
+                <select v-model="f.unidadNueva" class="input w-36 text-lg font-bold"><option v-for="u in UNIDADES" :key="u.valor" :value="u.valor">{{ u.etiqueta }}</option></select>
+              </label>
+              <label class="flex flex-col text-xs font-semibold text-slate-600">Cantidad ({{ nombreUnidad(f.unidadNueva) }})
                 <input v-model="f.cantidad" type="number" min="1" step="1" class="input w-32 text-right text-lg font-bold" @input="alCantidad(f)" />
               </label>
               <label class="flex flex-col text-xs font-semibold text-slate-600">Costo por unidad sin IVA ₡
@@ -250,6 +255,9 @@ function exportar() {
             </div>
           </div>
         </div>
+        <p v-if="cambioUnidad" class="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+          La unidad de venta es del <b>producto</b> y vale para todas las tiendas. Cambiarla <b>no convierte</b> existencias ni precios: si pasa de docena a par, anote aquí la cantidad en pares y revise después el precio de venta en «Productos de tienda».
+        </p>
         <p class="mt-3 text-sm font-semibold" :class="cuadraCorr ? 'text-green-700' : 'text-red-600'">Los productos suman {{ formatearColones(sumaCorr) }} · {{ cuadraCorr ? 'cuadra con la factura' : 'no cuadra con la factura' }}</p>
         <div class="mt-3"><label class="label">Motivo de la corrección (obligatorio)</label><input v-model="corr.motivo" class="input" maxlength="200" placeholder="Ej.: el papel dice 12 cajas de 3 y se anotaron 60" /></div>
         <p v-if="errorCorr" class="mt-2 text-sm font-medium text-red-600">{{ errorCorr }}</p>

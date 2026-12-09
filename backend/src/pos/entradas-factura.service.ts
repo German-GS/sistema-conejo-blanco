@@ -17,6 +17,7 @@ import { calcularCorreccionLinea, sumaDeLineas, textoCorreccionLinea } from './c
 import type { CorregirEntradaFacturaDto } from './dto/corregir-entrada.dto.js';
 import type { PosEntradaFacturaDto } from './dto/pos.dto.js';
 import { costoPromedioNuevo } from './costo-promedio.util.js';
+import { NOMBRE_UNIDAD, esUnidadVenta } from '../catalogo/unidades-venta.js';
 
 const REFERENCIA = 'entrada_factura_tienda';
 // La foto llega reducida desde la terminal; este tope evita guardar cualquier cosa.
@@ -253,18 +254,33 @@ export class EntradasFacturaService {
         if (nuevas.size !== dto.lineas.length || nuevas.size !== guardadas.length || guardadas.some((l) => !nuevas.has(l.varianteId))) {
           throw new Error('Deben venir todos los productos de la entrada, ni más ni menos.');
         }
-        const filas = guardadas.map((l) => ({ l, cantidad: nuevas.get(l.varianteId)!.cantidad, costo: redondear(nuevas.get(l.varianteId)!.costo) }));
+        const unidadesHoy = new Map<string, string>(
+          (await manager.query(`SELECT id, COALESCE(unidad_venta, 'par') AS unidad FROM variantes_producto WHERE id = ANY($1::uuid[])`, [guardadas.map((l) => l.varianteId)])).map((r: { id: string; unidad: string }) => [r.id, r.unidad]),
+        );
+        const filas = guardadas.map((l) => {
+          const n = nuevas.get(l.varianteId)!;
+          const unidadAntes = unidadesHoy.get(l.varianteId) ?? 'par';
+          return { l, cantidad: n.cantidad, costo: redondear(n.costo), unidadAntes, unidad: n.unidad && esUnidadVenta(n.unidad) ? n.unidad : unidadAntes };
+        });
         const monto = Number(e.monto);
         const paresTotal = filas.reduce((t, f) => t + f.cantidad, 0);
         const suma = sumaDeLineas(filas);
         if (!totalCuadra(suma, monto, paresTotal)) {
           throw new Error(`La suma de los productos (₡${suma.toFixed(2)}) no coincide con el total de la factura sin IVA (₡${monto.toFixed(2)}). Ajuste los costos.`);
         }
-        const cambiadas = filas.filter((f) => f.cantidad !== f.l.cantidad || f.l.costo === null || Math.abs(f.costo - Number(f.l.costo)) > 0.004);
+        const cambiadas = filas.filter((f) => f.cantidad !== f.l.cantidad || f.l.costo === null || Math.abs(f.costo - Number(f.l.costo)) > 0.004 || f.unidad !== f.unidadAntes);
         if (!cambiadas.length) throw new Error('No hay cambios que guardar.');
         const cambios: string[] = [];
         const avisos: string[] = [];
+        const nombreUnidad = (u: string): string => (esUnidadVenta(u) ? NOMBRE_UNIDAD[u].singular : u);
         for (const f of cambiadas) {
+          if (f.unidad !== f.unidadAntes) {
+            // La unidad es del producto (todas las tiendas); no mueve existencias ni dinero.
+            await manager.query(`UPDATE variantes_producto SET unidad_venta = $2 WHERE id = $1`, [f.l.varianteId, f.unidad]);
+            cambios.push(`${f.l.codigo} unidad de venta ${nombreUnidad(f.unidadAntes)} → ${nombreUnidad(f.unidad)}`);
+          }
+          const soloUnidad = f.cantidad === f.l.cantidad && f.l.costo !== null && Math.abs(f.costo - Number(f.l.costo)) <= 0.004;
+          if (soloUnidad) continue;
           const stock = await manager.findOne(StockUbicacion, { where: { ubicacionId: e.ubicacionId, varianteId: f.l.varianteId }, lock: { mode: 'pessimistic_write' } });
           const costoViejo = f.l.costo === null ? null : Number(f.l.costo);
           const r = calcularCorreccionLinea(
