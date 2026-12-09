@@ -25,6 +25,7 @@ import { sumarDias, diferenciaEnDias, hoyISO } from '../common/utils/fecha.util.
 import { redondear } from '../common/utils/dinero.util.js';
 import { ESTADOS_EMISION, etiquetaEmision } from './estado-emision.js';
 import type { EstadoConexionHacienda } from './hacienda-client.interface.js';
+import { ComisionesService } from '../comisiones/comisiones.service.js';
 import { EmisorConfigService } from './emisor-config.service.js';
 import { totalesPorSociedad } from './sociedades.util.js';
 import { SOCIEDAD_PRINCIPAL } from '../common/sociedades.js';
@@ -112,6 +113,7 @@ export class FacturacionService {
     private readonly dataSource: DataSource,
     private readonly emision: EmisionService,
     private readonly emisor: EmisorConfigService,
+    private readonly comisiones: ComisionesService,
   ) {}
 
   buscarPorPedidoId(pedidoId: string): Promise<Factura[]> {
@@ -204,6 +206,8 @@ export class FacturacionService {
         });
         const guardada = await manager.save(Factura, factura);
         ids.push(guardada.id);
+        // Comisiones del vendedor (3,5 % por colocar; a contado, otro 3,5 % por cobrar) y su asiento.
+        await this.comisiones.registrarPorFacturaEnTransaccion(manager, guardada, pedido.vendedorId, pedido.tipoPago !== TipoPago.CREDITO);
 
         // Asiento automático de la venta — partida doble, cuadra siempre porque sale de los mismos
         // subtotal/iva/total ya calculados. Sin IVA (Jojo Socks) no se asienta IVA por pagar.
@@ -406,6 +410,9 @@ export class FacturacionService {
           ],
         });
       }
+
+      // La factura se anula: el vendedor pierde las comisiones que había ganado con ella (y se reversan sus asientos).
+      await this.comisiones.anularPorFacturaEnTransaccion(manager, factura.id, `Se anuló la factura ${factura.consecutivo}`);
 
       // El pedido queda anulado cuando ya no le queda ninguna factura vigente (con dos sociedades puede
       // anularse una sola y la otra seguir).

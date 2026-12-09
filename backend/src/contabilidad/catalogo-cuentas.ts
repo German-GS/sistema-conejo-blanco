@@ -55,6 +55,7 @@ export const CATALOGO_CUENTAS: CuentaCatalogo[] = [
   { codigo: '2140', nombre: 'INS Póliza de Riesgos del Trabajo por Pagar', tipo: P, naturaleza: C, sistema: true, descripcion: 'Prima de la póliza de riesgos del trabajo que se paga al INS (no a la CCSS).' },
   { codigo: '2150', nombre: 'Impuesto sobre la Renta por Pagar', tipo: P, naturaleza: C, sistema: true, descripcion: 'Impuesto de renta del año provisionado al cierre fiscal, por pagar a Hacienda.' },
   { codigo: '2160', nombre: 'Deducciones a Terceros por Pagar', tipo: P, naturaleza: C, sistema: true, descripcion: 'Préstamos del Banco Popular y otras deducciones de planilla que la empresa descuenta al empleado y debe girar al tercero.' },
+  { codigo: '2170', nombre: 'Comisiones de Vendedores por Pagar', tipo: P, naturaleza: C, sistema: true, descripcion: 'Comisiones ganadas por los vendedores de la fábrica (por colocar y por cobrar) pendientes de pago.' },
   { codigo: '2200', nombre: 'IVA por Pagar', tipo: P, naturaleza: C, sistema: true, descripcion: 'IVA cobrado en las ventas, por declarar y pagar a Hacienda.' },
   { codigo: '2300', nombre: 'Cuentas por Pagar Proveedores', tipo: P, naturaleza: C, descripcion: 'CxP — compras a crédito pendientes de pago a proveedores.' },
   { codigo: '2310', nombre: 'Documentos por Pagar', tipo: P, naturaleza: C, descripcion: 'Letras, pagarés o cheques girados a proveedores.' },
@@ -109,5 +110,6 @@ export const CATALOGO_CUENTAS: CuentaCatalogo[] = [
   { codigo: '5450', nombre: 'Diferencias Cambiarias Perdidas', tipo: G, naturaleza: D, descripcion: 'Pérdida por variación del tipo de cambio.' },
   { codigo: '5460', nombre: 'Diferencia de Costo en Traslados a Tiendas', tipo: G, naturaleza: D, sistema: true, descripcion: 'Diferencia entre el costo normal del producto y el costo especial con que se traslada a las tiendas (si el costo especial es mayor, queda a favor).' },
   { codigo: '5500', nombre: 'Impuesto sobre la Renta', tipo: G, naturaleza: D, sistema: true, descripcion: 'Gasto por el impuesto de renta del año (se provisiona al cierre fiscal).' },
+  { codigo: '5240', nombre: 'Comisiones de Ventas', tipo: G, naturaleza: D, sistema: true, descripcion: 'Comisiones de los vendedores de la fábrica: 3,5 % por colocar y 3,5 % por cobrar.' },
   { codigo: '5900', nombre: 'Gastos Diversos', tipo: G, naturaleza: D, descripcion: 'Gastos menores que no encajan en otra cuenta.' },
 ];

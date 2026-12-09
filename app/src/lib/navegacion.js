@@ -1,4 +1,4 @@
-import { Home, ClipboardList, Users, Truck, Package, Warehouse, UserCog, Settings, Receipt, Undo2, HandCoins, BookOpen, NotebookText, Wallet, Fingerprint, SlidersHorizontal, BadgeDollarSign, FileBarChart, ShieldCheck, BookMarked, Lock, Landmark, Server, ChartColumnBig, Store, ScanBarcode, FileSpreadsheet, Palette, FileCheck2, PencilLine, QrCode } from '@lucide/vue';
+import { Home, ClipboardList, Users, Truck, Package, Warehouse, UserCog, Settings, Receipt, Undo2, HandCoins, BookOpen, NotebookText, Wallet, Fingerprint, SlidersHorizontal, BadgeDollarSign, FileBarChart, ShieldCheck, BookMarked, Lock, Landmark, Server, ChartColumnBig, Store, ScanBarcode, FileSpreadsheet, Palette, FileCheck2, PencilLine, QrCode, BadgePercent } from '@lucide/vue';
 
 // Secciones del panel de administración, en un solo lugar: las usan el menú lateral, la búsqueda rápida (Ctrl/Cmd+K) y las migas de pan.
 // permiso/soloSistema/puedePOS es lo mismo que exige la ruta (ver router/index.js), así el menú y el bloqueo real nunca se desalinean.
@@ -46,6 +46,7 @@ export const NAV = [
       { to: { name: 'contabilidad-diario' }, etiqueta: 'Libro diario', icono: NotebookText, palabras: 'asientos asiento manual contabilidad', permiso: 'contabilidad.ver', modulo: 'contabilidad' },
       { to: { name: 'contabilidad-mayor' }, etiqueta: 'Libro mayor', icono: BookMarked, palabras: 'saldos movimientos cuenta contabilidad', permiso: 'contabilidad.ver', modulo: 'contabilidad' },
       { to: { name: 'contabilidad-reportes' }, etiqueta: 'Reportes contables', icono: FileBarChart, palabras: 'balance estado de resultados balanza reportes', permiso: 'contabilidad.ver', modulo: 'contabilidad' },
+      { to: { name: 'contabilidad-comisiones' }, etiqueta: 'Comisiones', icono: BadgePercent, palabras: 'comisiones vendedores colocar cobrar porcentaje 3.5 pago vendedor', permiso: 'contabilidad.ver', modulo: 'contabilidad' },
       { to: { name: 'contabilidad-cierre' }, etiqueta: 'Cierre mensual', icono: Lock, palabras: 'cerrar mes periodo contabilidad', permiso: 'contabilidad.cierres', modulo: 'contabilidad' },
       { to: { name: 'contabilidad-cierre-fiscal' }, etiqueta: 'Cierre fiscal', icono: Landmark, palabras: 'cerrar año impuesto renta contabilidad', permiso: 'contabilidad.cierres', modulo: 'contabilidad' },
       { to: { name: 'contabilidad-integridad' }, etiqueta: 'Verificar cuadres', icono: ShieldCheck, palabras: 'integridad errores cuadre contabilidad revisar', permiso: 'contabilidad.ver', modulo: 'contabilidad' },

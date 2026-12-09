@@ -44,3 +44,6 @@ Tiendas (POS) y planilla siguen en Conejo Dorado y no usan sociedades.
 
 ## Cambio de diseño (9-dic, a pedido del usuario)
 La sociedad se elige **por pedido**, no por producto ni por línea: selector arriba en el pedido del vendedor; administración la cambia al editar o al facturar; las facturas a mano llevan su propio selector. Se quitó la sociedad del producto. Cada pedido produce una sola factura (la base conserva la posibilidad de una por sociedad por compatibilidad).
+
+## Comisiones de vendedores (9-dic)
+Fábrica solamente. 3,5 % por colocar (al facturar) + 3,5 % por cobrar (contado: en el acto → 7 %; crédito: con cada recibo, sobre lo cobrado sin IVA). Las gana el vendedor del pedido. Asiento por comisión en la sociedad que facturó (5240 / 2170). Pendiente: pagarlas (por ahora el pasivo 2170 queda abierto hasta que se pague por planilla o aparte), vista «mis comisiones» para el vendedor y definir si las facturas a mano llevan comisión.

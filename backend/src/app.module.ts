@@ -57,6 +57,8 @@ import { ConfiguracionDescuento } from './configuracion/configuracion-descuento.
 import { CuentaBancaria } from './pagos/cuenta-bancaria.entity.js';
 import { PagoRecibido } from './pagos/pago-recibido.entity.js';
 import { PagoAplicacion } from './pagos/pago-aplicacion.entity.js';
+import { Comision } from './comisiones/comision.entity.js';
+import { ComisionesModule } from './comisiones/comisiones.module.js';
 import { PagoContador } from './pagos/pago-contador.entity.js';
 import { ConfiguracionFactura } from './configuracion/configuracion-factura.entity.js';
 import { PagosModule } from './pagos/pagos.module.js';
@@ -149,6 +151,7 @@ import { MarcaApp } from './planilla/marca-app.entity.js';
           CuentaBancaria,
           PagoRecibido,
           PagoAplicacion,
+          Comision,
           PagoContador,
           ParametroPlanilla,
           Feriado,
@@ -210,6 +213,7 @@ import { MarcaApp } from './planilla/marca-app.entity.js';
     ConfiguracionModule,
     PlanillaModule,
     PagosModule,
+    ComisionesModule,
     PosModule,
     PendientesModule,
     UsoModule,

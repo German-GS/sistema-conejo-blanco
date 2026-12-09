@@ -11,6 +11,7 @@ import { PagosController, CuentasBancariasController } from './pagos.controller.
 import { ContabilidadModule } from '../contabilidad/contabilidad.module.js';
 import { ClientesModule } from '../clientes/clientes.module.js';
 import { ConfiguracionModule } from '../configuracion/configuracion.module.js';
+import { ComisionesModule } from '../comisiones/comisiones.module.js';
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { ConfiguracionModule } from '../configuracion/configuracion.module.js';
     ContabilidadModule,
     ClientesModule,
     ConfiguracionModule,
+    ComisionesModule,
   ],
   providers: [CuentasBancariasService, PagosService],
   controllers: [PagosController, CuentasBancariasController],

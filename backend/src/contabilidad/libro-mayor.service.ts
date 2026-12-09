@@ -19,6 +19,7 @@ const ETIQUETA_ORIGEN: Record<string, string> = {
   factura: 'Factura',
   nota_credito: 'Nota de crédito',
   pago_recibido: 'Recibo de caja',
+  comision: 'Comisión de vendedor',
   planilla: 'Planilla',
   planilla_pago: 'Pago de planilla',
   deuda_empleado: 'Deuda de empleado',

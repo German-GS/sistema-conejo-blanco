@@ -31,6 +31,7 @@ import { ConfiguracionDescuento } from '../configuracion/configuracion-descuento
 import { CuentaBancaria } from '../pagos/cuenta-bancaria.entity.js';
 import { PagoRecibido } from '../pagos/pago-recibido.entity.js';
 import { PagoAplicacion } from '../pagos/pago-aplicacion.entity.js';
+import { Comision } from '../comisiones/comision.entity.js';
 import { PagoContador } from '../pagos/pago-contador.entity.js';
 import { ConfiguracionFactura } from '../configuracion/configuracion-factura.entity.js';
 import { ParametroPlanilla } from '../planilla/parametro-planilla.entity.js';
@@ -101,6 +102,7 @@ async function seed() {
       CuentaBancaria,
       PagoRecibido,
       PagoAplicacion,
+      Comision,
       PagoContador,
       ParametroPlanilla,
       Feriado,

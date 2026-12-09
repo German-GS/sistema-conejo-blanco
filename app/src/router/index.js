@@ -43,6 +43,7 @@ const CierreFiscalPage = () => import('../views/admin/CierreFiscalPage.vue');
 const CierreMensualPage = () => import('../views/admin/CierreMensualPage.vue');
 const LibroMayorPage = () => import('../views/admin/LibroMayorPage.vue');
 const IntegridadPage = () => import('../views/admin/IntegridadPage.vue');
+const ComisionesPage = () => import('../views/admin/ComisionesPage.vue');
 const NotasCreditoPage = () => import('../views/admin/NotasCreditoPage.vue');
 const EmpleadosPlanillaPage = () => import('../views/admin/planilla/EmpleadosPlanillaPage.vue');
 const AsistenciaPage = () => import('../views/admin/planilla/AsistenciaPage.vue');
@@ -122,6 +123,7 @@ const routes = [
       { path: 'contabilidad/cierre-fiscal', name: 'contabilidad-cierre-fiscal', component: CierreFiscalPage, meta: { permiso: 'contabilidad.cierres' } },
       { path: 'contabilidad/cierre', name: 'contabilidad-cierre', component: CierreMensualPage, meta: { permiso: 'contabilidad.cierres' } },
       { path: 'contabilidad/mayor', name: 'contabilidad-mayor', component: LibroMayorPage, meta: { permiso: 'contabilidad.ver' } },
+      { path: 'contabilidad/comisiones', name: 'contabilidad-comisiones', component: ComisionesPage, meta: { permiso: 'contabilidad.ver' } },
       { path: 'contabilidad/integridad', name: 'contabilidad-integridad', component: IntegridadPage, meta: { permiso: 'contabilidad.ver' } },
       {
         path: 'notas-credito',

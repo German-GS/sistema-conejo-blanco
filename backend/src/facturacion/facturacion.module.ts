@@ -29,6 +29,7 @@ import { ClientesModule } from '../clientes/clientes.module.js';
 import { UbicacionesModule } from '../ubicaciones/ubicaciones.module.js';
 import { PagosModule } from '../pagos/pagos.module.js';
 import { ConfiguracionModule } from '../configuracion/configuracion.module.js';
+import { ComisionesModule } from '../comisiones/comisiones.module.js';
 
 @Module({
   imports: [
@@ -42,6 +43,7 @@ import { ConfiguracionModule } from '../configuracion/configuracion.module.js';
     UbicacionesModule,
     ConfiguracionModule,
     PagosModule,
+    ComisionesModule,
   ],
   providers: [
     NumeracionService,

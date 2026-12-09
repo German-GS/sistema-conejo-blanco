@@ -1,3 +1,4 @@
+import { ComisionesService } from '../comisiones/comisiones.service.js';
 import { SOCIEDAD_PRINCIPAL } from '../common/sociedades.js';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -62,6 +63,7 @@ export class PagosService {
     private readonly clientesService: ClientesService,
     private readonly configuracionService: ConfiguracionService,
     private readonly contabilidad: ContabilidadService,
+    private readonly comisiones: ComisionesService,
     private readonly dataSource: DataSource,
   ) {}
 
@@ -145,6 +147,7 @@ export class PagosService {
       // Cuánto se cobra por sociedad: cada factura es de una sociedad (Conejo Dorado / Jojo Socks) y el cobro se
       // asienta en la contabilidad de la sociedad que facturó.
       const cobradoPorSociedad = new Map<string, number>();
+      const cobradas: Array<{ factura: Factura; monto: number }> = [];
       if (dto.tipo === 'factura') {
         for (const a of dto.aplicaciones!.filter((x) => x.monto > 0)) {
           // Lock de la factura: dos pagos simultáneos no pueden pasarse del saldo.
@@ -164,6 +167,7 @@ export class PagosService {
             );
           }
           aplicaciones.push(Object.assign(new PagoAplicacion(), { facturaId: factura.id, monto: a.monto.toFixed(2) }));
+          cobradas.push({ factura, monto: a.monto });
           cobradoPorSociedad.set(factura.sociedadId, redondear((cobradoPorSociedad.get(factura.sociedadId) ?? 0) + a.monto));
         }
       }
@@ -205,6 +209,10 @@ export class PagosService {
           ],
         });
       }
+      // Comisión por cobrar del vendedor del pedido: 3,5 % de lo cobrado (sin IVA), con su asiento.
+      for (const c of cobradas) {
+        await this.comisiones.registrarPorCobroEnTransaccion(manager, { pagoId: pago.id, factura: c.factura, montoCobrado: c.monto, fecha: dto.fecha });
+      }
       return pago.id;
     });
     return this.detalle(pagoId);
@@ -230,6 +238,7 @@ export class PagosService {
         dto.motivo,
         `Anulación del recibo de caja #${pago.numero}`,
       );
+      await this.comisiones.anularPorPagoEnTransaccion(manager, pago.id, `Se anuló el recibo de caja #${pago.numero}`);
     });
     return this.detalle(id);
   }
