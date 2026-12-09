@@ -7,6 +7,9 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.62.1 — 9 dic 2026 — Filtros del Panel en tablet: campos separados y sin encimarse
+- En las barras de filtros del Panel (Ventas, Gastos, Entradas por factura, etc.) los campos de fecha, tienda y botones se pegaban y casi se montaban unos sobre otros en tablet. Ahora los campos no se encogen, tienen más espacio entre sí (20 px) y, si no caben, pasan a la línea de abajo.
+
 ## 1.62.0 — 9 dic 2026 — Corregir entradas por factura, validaciones de cantidad/unidad/costo y SINPE con referencia de hoy
 - **Panel de tiendas → Inventario → Entradas por factura:** botón **Corregir cantidades y costos** (solo administración). Cambia la cantidad y el costo de cada producto; si cambia la cantidad, el costo por unidad se ajusta solo para que el total de la línea siga igual. Exige que los productos sigan sumando el total de la factura y pide el **motivo**.
   Al guardar se rebaja o suma el inventario con un movimiento del kardex, se recalcula el costo promedio (si nadie lo movió con otra compra), se guarda lo que había antes («antes: 60», «antes: ₡548,67») y queda anotado en **Actividad** y en la bitácora. No deja rebajar más de lo que hay hoy en la tienda.

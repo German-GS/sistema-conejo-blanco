@@ -365,3 +365,17 @@ input[type='radio']:focus-visible {
   background: var(--color-white);
   box-shadow: 0 1px 0 var(--color-slate-200);
 }
+
+/* Barras de filtros del Panel (fechas, tienda, botones) en tablet: los campos no se encogen hasta pegarse o encimarse; si no caben, pasan a la
+   línea de abajo. En Safari/iPad el campo de fecha se dibuja más ancho que su etiqueta y se montaba sobre el vecino. (Va fuera de @layer para
+   ganarle a las utilidades de Tailwind como gap-3.) */
+.admin input[type='date'].input {
+  min-width: 10.5rem;
+}
+.admin .card.flex-wrap:has(input[type='date']) {
+  column-gap: 1.25rem;
+  row-gap: 0.75rem;
+}
+.admin .card.flex-wrap:has(input[type='date']) > * {
+  flex-shrink: 0;
+}
