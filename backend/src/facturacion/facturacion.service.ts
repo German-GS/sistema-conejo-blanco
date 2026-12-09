@@ -515,6 +515,7 @@ export class FacturacionService {
         });
       }
 
+      await this.comisiones.anularPorFacturaEnTransaccion(manager, factura.id, `Se anuló la factura ${factura.consecutivo}`);
       await manager.update(Factura, factura.id, { anulada: true });
       return nota.id;
     });

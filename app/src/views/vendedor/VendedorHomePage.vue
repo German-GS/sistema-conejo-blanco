@@ -2,7 +2,7 @@
 import Cargando from '../../components/Cargando.vue';
 import { onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { PlusCircle, ClipboardList, ChevronRight, TriangleAlert } from '@lucide/vue';
+import { PlusCircle, ClipboardList, ChevronRight, TriangleAlert, BadgePercent } from '@lucide/vue';
 import { api, ApiError } from '../../lib/api.js';
 import { formatearColones, formatearFecha, nombreClientePedido } from '../../lib/format.js';
 
@@ -27,6 +27,11 @@ onMounted(async () => {
     <button type="button" class="btn-primary w-full min-h-20 text-xl" @click="router.push({ name: 'pedido-nuevo' })">
       <PlusCircle class="size-7" />
       Nuevo pedido
+    </button>
+
+    <button type="button" class="btn-secondary w-full min-h-14 text-lg" @click="router.push({ name: 'mis-comisiones' })">
+      <BadgePercent class="size-6" />
+      Mis comisiones
     </button>
 
     <section>

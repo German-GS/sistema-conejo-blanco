@@ -6,6 +6,7 @@ import { FacturaLinea } from './factura-linea.entity.js';
 import { NumeracionService } from './numeracion.service.js';
 import { EmisionService } from './emision.service.js';
 import { EmisorConfigService } from './emisor-config.service.js';
+import { ComisionesService } from '../comisiones/comisiones.service.js';
 import { EstadoFactura } from '../common/enums/estado-factura.enum.js';
 import { sociedadValida } from '../common/sociedades.js';
 import type { CrearFacturaManualDto } from './dto/crear-factura-manual.dto.js';
@@ -85,6 +86,7 @@ export class FacturaManualService {
     private readonly dataSource: DataSource,
     private readonly emision: EmisionService,
     private readonly emisor: EmisorConfigService,
+    private readonly comisiones: ComisionesService,
   ) {}
 
   async crear(dto: CrearFacturaManualDto, usuarioId: string): Promise<Factura> {
@@ -93,6 +95,8 @@ export class FacturaManualService {
     // cédula del emisor, el encabezado, el IVA y la sociedad de sus asientos.
     const sociedadId = sociedadValida(dto.sociedadId);
     const sociedad = await this.emisor.obtener(sociedadId);
+    // Vendedor que gana la comisión (opcional): tiene que ser un vendedor activo.
+    const vendedorComision = dto.vendedorId ? await this.comisiones.vendedorActivoOFallar(dto.vendedorId) : null;
     if (dto.tipoPago === TipoPago.CREDITO && !dto.diasCredito) {
       throw new BadRequestException('Indique los días de crédito.');
     }
@@ -202,7 +206,8 @@ export class FacturaManualService {
         diasCredito: dto.tipoPago === TipoPago.CREDITO ? dto.diasCredito! : null,
         medioPago: dto.medioPago,
         ordenCompra: dto.ordenCompra?.trim() || null,
-        vendedor: dto.vendedor?.trim() || null,
+        vendedor: dto.vendedor?.trim() || vendedorComision?.nombre || null,
+        vendedorId: vendedorComision?.id ?? null,
         ubicacionId: ubicacion?.id ?? null,
         notas: por(dto.notas, encabezado.notasPredeterminadas) || null,
         terminos: por(dto.terminos, encabezado.terminosCondiciones) || null,
@@ -264,6 +269,9 @@ export class FacturaManualService {
             { codigoCuenta: CUENTA.INVENTARIO, haber: costoVentas },
           ],
         });
+      }
+      if (vendedorComision) {
+        await this.comisiones.registrarPorFacturaEnTransaccion(manager, guardada, vendedorComision.id, dto.tipoPago !== TipoPago.CREDITO);
       }
       return guardada.id;
     });

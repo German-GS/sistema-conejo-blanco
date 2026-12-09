@@ -66,6 +66,11 @@ export class Factura {
   @Column({ type: 'varchar', length: 120, nullable: true })
   vendedor: string | null;
 
+  // Vendedor del sistema que gana la comisión de una factura a mano (vacío = sin comisión). En las de pedido, la comisión
+  // la gana el vendedor del pedido.
+  @Column({ type: 'uuid', name: 'vendedor_id', nullable: true })
+  vendedorId: string | null;
+
   // De dónde salió el stock de las líneas de catálogo.
   @ManyToOne(() => Ubicacion, { onDelete: 'RESTRICT', nullable: true })
   @JoinColumn({ name: 'ubicacion_id' })

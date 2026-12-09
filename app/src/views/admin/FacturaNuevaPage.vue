@@ -51,6 +51,7 @@ const form = reactive({
   diasCredito: 30,
   medioPago: 'transferencia',
   vendedor: auth.usuario?.nombre ?? '',
+  vendedorId: '', // vendedor que gana la comisión (vacío = sin comisión)
   ordenCompra: '',
   ubicacionId: '',
   notas: '',
@@ -83,8 +84,15 @@ watch(
   },
 );
 
+const vendedores = ref([]);
+function elegirVendedor() {
+  const v = vendedores.value.find((x) => x.id === form.vendedorId);
+  if (v) form.vendedor = v.nombre;
+}
+
 onMounted(async () => {
   cargarSociedades();
+  api.get('/facturas/vendedores').then((v) => (vendedores.value = v)).catch(() => {});
   try {
     const [c, u] = await Promise.all([api.get('/configuracion/factura'), api.get('/ubicaciones')]);
     config.value = c;
@@ -270,6 +278,7 @@ async function emitir() {
       medioPago: form.medioPago,
       ordenCompra: form.ordenCompra.trim() || undefined,
       vendedor: form.vendedor.trim() || undefined,
+      vendedorId: form.vendedorId || undefined,
       ...(hayCatalogo.value ? { ubicacionId: form.ubicacionId } : {}),
       notas: form.notas,
       terminos: form.terminos,
@@ -349,6 +358,14 @@ const borrador = usarBorrador({
           <div><label class="label">Tipo de factura</label><input class="input" value="Factura de venta" disabled /></div>
           <div><label class="label">Actividad económica</label><input class="input" :value="config.actividadEconomica || '—'" disabled /></div>
           <div><label class="label">Vendedor</label><input v-model="form.vendedor" class="input" /></div>
+          <div>
+            <label class="label">Comisión para</label>
+            <select v-model="form.vendedorId" class="input" @change="elegirVendedor">
+              <option value="">Sin comisión</option>
+              <option v-for="v in vendedores" :key="v.id" :value="v.id">{{ v.nombre }}</option>
+            </select>
+            <p class="mt-1 text-xs text-slate-500">3,5 % por colocar y 3,5 % por cobrar (7 % si es de contado).</p>
+          </div>
           <div><label class="label">Orden de compra</label><input v-model="form.ordenCompra" class="input" placeholder="Número de orden del cliente" /></div>
         </div>
       </section>

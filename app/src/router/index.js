@@ -12,6 +12,7 @@ import VendedorLayout from '../layout/VendedorLayout.vue';
 const VendedorHomePage = () => import('../views/vendedor/VendedorHomePage.vue');
 const NuevoPedidoPage = () => import('../views/vendedor/NuevoPedidoPage.vue');
 const PedidoDetallePage = () => import('../views/vendedor/PedidoDetallePage.vue');
+const MisComisionesPage = () => import('../views/vendedor/MisComisionesPage.vue');
 const AdminLayout = () => import('../layout/AdminLayout.vue');
 const AdminHomePage = () => import('../views/admin/AdminHomePage.vue');
 const ClientesPage = () => import('../views/admin/ClientesPage.vue');
@@ -79,6 +80,7 @@ const routes = [
     children: [
       { path: '', name: 'vendedor-home', component: VendedorHomePage },
       { path: 'pedidos/nuevo', name: 'pedido-nuevo', component: NuevoPedidoPage },
+      { path: 'mis-comisiones', name: 'mis-comisiones', component: MisComisionesPage },
       { path: 'pedidos/:id', name: 'pedido-detalle', component: PedidoDetallePage, props: true },
     ],
   },

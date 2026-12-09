@@ -84,6 +84,8 @@ export class CrearFacturaManualDto {
 
   @IsOptional() @IsString() @MaxLength(80) ordenCompra?: string;
   @IsOptional() @IsString() @MaxLength(120) vendedor?: string;
+  // Vendedor que gana la comisión (3,5 % por colocar + 3,5 % por cobrar). Sin él, la factura no genera comisión.
+  @IsOptional() @IsUUID() vendedorId?: string;
 
   // Obligatoria si alguna línea es un producto del catálogo.
   @IsOptional()

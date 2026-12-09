@@ -1,6 +1,7 @@
 import { Modulo } from '../auth/decorators/modulo.decorator.js';
 import { Body, Controller, Get, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
+import { ComisionesService } from '../comisiones/comisiones.service.js';
 import { FacturacionService } from './facturacion.service.js';
 import { AnularFacturaDto } from './dto/anular-factura.dto.js';
 import { CrearFacturaManualDto } from './dto/crear-factura-manual.dto.js';
@@ -27,7 +28,14 @@ export class FacturasController {
   constructor(
     private readonly facturacionService: FacturacionService,
     private readonly facturaManualService: FacturaManualService,
+    private readonly comisiones: ComisionesService,
   ) {}
+
+  // Vendedores a quienes se les puede asignar la comisión de una factura a mano.
+  @Get('vendedores')
+  vendedores() {
+    return this.comisiones.vendedores();
+  }
 
   // Todas las facturas, con categoría de cobro calculada (cancelada =
   // pagada / pendiente / anulada) — filtrable por esa categoría, cliente,

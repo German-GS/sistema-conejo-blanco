@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import ExcelJS from 'exceljs';
@@ -6,6 +6,8 @@ import { Comision } from './comision.entity.js';
 import { ContabilidadService, CUENTA } from '../contabilidad/contabilidad.service.js';
 import { Factura } from '../facturacion/factura.entity.js';
 import { Pedido } from '../pedidos/pedido.entity.js';
+import { Usuario } from '../usuarios/usuario.entity.js';
+import { Rol } from '../common/enums/rol.enum.js';
 import { COMISION_COBRO_PORCENTAJE, COMISION_COLOCACION_PORCENTAJE, type TipoComision } from '../common/comisiones.js';
 import { redondear } from '../common/utils/dinero.util.js';
 
@@ -33,6 +35,17 @@ export class ComisionesService {
     private readonly contabilidad: ContabilidadService,
     private readonly dataSource: DataSource,
   ) {}
+
+  // Vendedores activos del sistema (para elegir quién gana la comisión de una factura a mano).
+  vendedores(): Promise<Array<{ id: string; nombre: string }>> {
+    return this.dataSource.query(`select id, nombre from usuarios where rol = $1 and activo order by nombre`, [Rol.VENDEDOR]);
+  }
+
+  async vendedorActivoOFallar(id: string): Promise<{ id: string; nombre: string }> {
+    const v = (await this.vendedores()).find((x) => x.id === id);
+    if (!v) throw new BadRequestException('El vendedor elegido no existe o está inactivo.');
+    return v;
+  }
 
   private async crear(
     manager: EntityManager,
@@ -84,11 +97,15 @@ export class ComisionesService {
     manager: EntityManager,
     datos: { pagoId: string; factura: Factura; montoCobrado: number; fecha: string },
   ): Promise<void> {
-    if (!datos.factura.pedidoId) return; // facturas a mano: sin comisión (no tienen vendedor del sistema)
-    const pedido = await manager.findOne(Pedido, { where: { id: datos.factura.pedidoId }, select: { id: true, vendedorId: true } });
-    if (!pedido) return;
+    // Factura de pedido: el vendedor del pedido. Factura a mano: el vendedor que se eligió al hacerla (si no hubo, no hay comisión).
+    let vendedorId = datos.factura.vendedorId;
+    if (datos.factura.pedidoId) {
+      const pedido = await manager.findOne(Pedido, { where: { id: datos.factura.pedidoId }, select: { id: true, vendedorId: true } });
+      vendedorId = pedido?.vendedorId ?? null;
+    }
+    if (!vendedorId) return;
     const base = baseSinIva(datos.montoCobrado, Number(datos.factura.subtotal), Number(datos.factura.total));
-    await this.crear(manager, { vendedorId: pedido.vendedorId, tipo: 'cobro', factura: datos.factura, pagoId: datos.pagoId, fecha: datos.fecha, base });
+    await this.crear(manager, { vendedorId, tipo: 'cobro', factura: datos.factura, pagoId: datos.pagoId, fecha: datos.fecha, base });
   }
 
   private async anular(manager: EntityManager, filas: Comision[], motivo: string): Promise<void> {
