@@ -7,6 +7,18 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.62.0 — 9 dic 2026 — Corregir entradas por factura, validaciones de cantidad/unidad/costo y SINPE con referencia de hoy
+- **Panel de tiendas → Inventario → Entradas por factura:** botón **Corregir cantidades y costos** (solo administración). Cambia la cantidad y el costo de cada producto; si cambia la cantidad, el costo por unidad se ajusta solo para que el total de la línea siga igual. Exige que los productos sigan sumando el total de la factura y pide el **motivo**.
+  Al guardar se rebaja o suma el inventario con un movimiento del kardex, se recalcula el costo promedio (si nadie lo movió con otra compra), se guarda lo que había antes («antes: 60», «antes: ₡548,67») y queda anotado en **Actividad** y en la bitácora. No deja rebajar más de lo que hay hoy en la tienda.
+- **Entrada por factura en la caja:**
+  - Cada producto muestra en qué unidad se cuenta («SE CUENTA EN PARES») y avisa si una prenda que se vende de una en una (boxer, camiseta…) está en pares.
+  - Nueva forma de contar **«Cajas o paquetes»**: «12 cajas × 3 por caja = 36». Evita confundir cajas con pares.
+  - **Aviso de costo raro:** si el costo por unidad es 30 % o más distinto al costo actual de la tienda, avisa en rojo (casi siempre es cantidad o unidad mal anotada) y pide confirmar.
+  - **Antes de registrar**, muestra lo que se va a sumar y pide marcar «Conté la mercadería y llegó esa cantidad».
+- **SINPE con comprobante de hoy:** la referencia de SINPE Móvil trae la fecha y la hora del pago. La caja ahora **exige** la referencia y avisa si es de otro día o si ya está en otro tiquete. El servidor marca el tiquete para revisar (pestaña Vigilancia) si la referencia falta, es de otro día o se repite.
+- **La sesión de la tienda ya no vence en medio del turno.** Antes duraba 8 horas desde que se entraba; si el turno era más largo, la sesión vencía con la caja abierta y la terminal dejaba de enviar ventas y el cierre hasta confirmar la contraseña (el 8 de diciembre el cierre llegó al servidor a la mañana siguiente). Para las cuentas de tienda ahora dura al menos 16 horas.
+- Se agregan columnas opcionales a las entradas por factura (`corregida_en`, motivo y valores originales); lo anterior sigue funcionando igual.
+
 ## 1.61.0 — 8 dic 2026 — Botón «Editar» en Gastos de tienda, con el antes y el después anotados
 - **Panel de tiendas → Gastos de tienda:** cada gasto con constancia tiene un botón **Editar** (solo para quien gestiona el POS). Permite corregir descripción, proveedor, número y fecha de la factura, monto y tipo.
 - **Siempre pide el motivo** de la corrección y deja anotado en **Actividad** lo que había antes y lo que quedó después («Gasto corregido»), con quién lo corrigió y cuándo.

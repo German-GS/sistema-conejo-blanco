@@ -15,6 +15,7 @@ import logoMenu from '../../logo/logo-menu.png';
 import { useAuthStore } from '../../stores/auth.js';
 import { api, ApiError } from '../../lib/api.js';
 import { fechaHoyISO, formatearColones, formatearFechaHora } from '../../lib/format.js';
+import { fechaDeReferenciaSinpe } from '../../lib/sinpe.js';
 import {
   cuentaVenta, abrirCaja, terminarCajaPrueba, alertasLocales, buscar, buscarExacto, cambiarTienda, esVendible, cerrarCaja, cobrar, descargarCatalogo, detenerPos, efectivoEsperado, elegirTienda, movimientosDeCaja, registrarMovimiento, registrarClienteCaja, registrarProveedorCaja, buscarTiqueteNota, crearNotaCredito,
   BILLETES, MONEDAS, OTROS_MEDIOS, totalesDeCierre, guardarDosCopiasTarjeta, guardarImprimirAuto, redondearTotal, iniciarPos, minimoDe, ajustesPorEnviar, ajustesRechazados, desdeUltimoRespaldo, entradasPorEnviar, entradasRechazadas, reintentarEntradas, guardarConteo, respaldar, restaurar, reintentarAjustes, recepcionPendiente, recepcionesPorEnviar, recepcionesRechazadas, reintentarRecepciones, numeroTexto, pendientes, pos, rechazadas, reintentarRechazadas, resumenTurno, sincronizar, stockDe, sugerenciasPedido, ordenesPendientes,
@@ -531,10 +532,10 @@ function billete(p, v) {
 const RAPIDOS = [1000, 2000, 5000, 10000, 20000, 50000];
 
 // Nombre del tiquete (vigente, de esta terminal) que ya trae ese número de voucher; sirve para avisar si se repite.
-function tiqueteConVoucher(ref) {
+function tiqueteConVoucher(ref, medio = 'tarjeta') {
   const r = String(ref ?? '').trim();
   if (!r) return null;
-  const v = pos.ventas.find((x) => !x.anulada && !x.esPrueba && x.pagos?.some((p) => p.medio === 'tarjeta' && String(p.referencia ?? '').trim() === r));
+  const v = pos.ventas.find((x) => !x.anulada && !x.esPrueba && x.pagos?.some((p) => p.medio === medio && String(p.referencia ?? '').trim() === r));
   return v ? numeroTexto(v) : null;
 }
 async function confirmarCobro() {
@@ -545,11 +546,21 @@ async function confirmarCobro() {
     if (p.medio === 'efectivo' && (p.recibido === '' || p.recibido === null || p.recibido === undefined)) return (errorCobro.value = 'Escriba cuánto dinero le dieron (o toque «Exacto»).');
     if (p.medio === 'efectivo' && Number(p.recibido) < Number(p.monto)) return (errorCobro.value = 'El efectivo recibido es menor que el monto.');
     if (p.medio === 'tarjeta' && !String(p.referencia ?? '').trim()) return (errorCobro.value = 'Escriba el número del voucher que sale en el datáfono.');
+    if (p.medio === 'sinpe' && !String(p.referencia ?? '').trim()) return (errorCobro.value = 'Escriba el número de referencia del comprobante SINPE (sale en el celular del cliente o en el del negocio).');
   }
   if (Math.abs(faltante.value) > 0.001) return (errorCobro.value = faltante.value > 0 ? `Faltan ${formatearColones(faltante.value)}.` : `Los pagos se pasan por ${formatearColones(-faltante.value)}.`);
   for (const p of pagos.value.filter((x) => x.medio === 'tarjeta')) {
     const otro = tiqueteConVoucher(p.referencia);
     if (otro && !(await confirmar(`El voucher ${String(p.referencia).trim()} ya está en el tiquete ${otro}. Revise el número que sale en el datáfono.\n\n¿Está bien así?`, { aceptar: 'Sí, está bien', cancelar: 'No, voy a revisarlo' }))) return;
+  }
+  // SINPE: el número de referencia trae la fecha del pago. Si no es de hoy casi seguro es un comprobante viejo.
+  for (const p of pagos.value.filter((x) => x.medio === 'sinpe')) {
+    const fechaRef = fechaDeReferenciaSinpe(p.referencia);
+    if (fechaRef && fechaRef !== fechaHoyISO()) {
+      if (!(await confirmar(`La referencia SINPE ${String(p.referencia).trim()} es del ${fechaRef}, no de hoy.\n\nSi el cliente pagó con SINPE hace un momento, pídale el comprobante de ahora. Si pagó en efectivo, cambie la forma de pago.\n\n¿Está bien así?`, { aceptar: 'Sí, es de otro día', cancelar: 'No, voy a revisarlo' }))) return;
+    }
+    const otro = tiqueteConVoucher(p.referencia, 'sinpe');
+    if (otro && !(await confirmar(`La referencia SINPE ${String(p.referencia).trim()} ya está en el tiquete ${otro}. Revise el comprobante.\n\n¿Está bien así?`, { aceptar: 'Sí, está bien', cancelar: 'No, voy a revisarlo' }))) return;
   }
   guardando.value = true;
   try {
@@ -1350,7 +1361,8 @@ watch(
           </template>
           <template v-else>
           <p v-if="pagos[0].medio === 'tarjeta'" class="mt-4 text-lg font-bold">Número del voucher (sale en el datáfono)</p>
-          <input v-model="pagos[0].referencia" type="text" maxlength="60" :inputmode="pagos[0].medio === 'tarjeta' ? 'numeric' : 'text'" :class="pagos[0].medio === 'tarjeta' && !pagos[0].referencia ? '!border-amber-400' : ''" :placeholder="pagos[0].medio === 'tarjeta' ? 'Escriba el número del voucher (obligatorio)' : pagos[0].medio === 'nota_credito' ? 'Código de la nota de crédito (NC-T01-000001)' : 'Número de comprobante (opcional)'" class="mt-4 w-full rounded-2xl border-2 border-slate-300 px-4 py-3 text-lg outline-none focus:border-blue-500" />
+          <p v-else-if="pagos[0].medio === 'sinpe'" class="mt-4 text-lg font-bold">Número de referencia del SINPE (sale en el comprobante, tiene que ser de hoy)</p>
+          <input v-model="pagos[0].referencia" type="text" maxlength="60" :inputmode="pagos[0].medio === 'tarjeta' || pagos[0].medio === 'sinpe' ? 'numeric' : 'text'" :class="(pagos[0].medio === 'tarjeta' || pagos[0].medio === 'sinpe') && !pagos[0].referencia ? '!border-amber-400' : ''" :placeholder="pagos[0].medio === 'tarjeta' ? 'Escriba el número del voucher (obligatorio)' : pagos[0].medio === 'sinpe' ? 'Escriba la referencia del SINPE (obligatorio)' : pagos[0].medio === 'nota_credito' ? 'Código de la nota de crédito (NC-T01-000001)' : 'Número de comprobante (opcional)'" class="mt-4 w-full rounded-2xl border-2 border-slate-300 px-4 py-3 text-lg outline-none focus:border-blue-500" />
           </template>
           <button type="button" class="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-blue-400 bg-blue-50 px-4 py-3 text-lg font-bold text-blue-700 transition hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-200" @click="dividido = true"><Wallet class="size-5" /> Pagar con dos formas (dividir el pago)</button>
         </template>
@@ -1364,7 +1376,7 @@ watch(
               <button v-if="pagos.length > 1" type="button" class="p-1 text-slate-500 hover:text-red-600" aria-label="Quitar pago" @click="quitarPago(i)"><Trash2 class="size-5" /></button>
             </div>
             <input v-if="p.medio === 'efectivo'" v-model="p.recibido" type="number" min="0" step="1" placeholder="Efectivo que le dieron (obligatorio)" class="input mt-2" aria-label="Efectivo recibido" />
-            <input v-else-if="p.medio" v-model="p.referencia" type="text" maxlength="60" :inputmode="p.medio === 'tarjeta' ? 'numeric' : 'text'" :placeholder="p.medio === 'nota_credito' ? 'Código de la nota de crédito (NC-T01-000001)' : p.medio === 'tarjeta' ? 'Número del voucher (obligatorio)' : 'Comprobante (opcional)'" class="input mt-2" />
+            <input v-else-if="p.medio" v-model="p.referencia" type="text" maxlength="60" :inputmode="p.medio === 'tarjeta' ? 'numeric' : 'text'" :placeholder="p.medio === 'nota_credito' ? 'Código de la nota de crédito (NC-T01-000001)' : p.medio === 'tarjeta' ? 'Número del voucher (obligatorio)' : p.medio === 'sinpe' ? 'Número de referencia del SINPE (obligatorio)' : 'Comprobante (opcional)'" class="input mt-2" />
             <p v-if="p.medio === 'efectivo' && p.recibido !== '' && Number(p.recibido) >= Number(p.monto)" class="mt-1 text-lg font-bold text-green-700">Vuelto: {{ formatearColones(Number(p.recibido) - Number(p.monto)) }}</p>
           </div>
           <div class="mt-2 flex flex-wrap items-center gap-2"><span class="text-base text-slate-500">Agregar:</span><button v-for="m in MEDIOS" :key="m[0]" type="button" class="rounded-xl border-2 border-slate-300 px-3 py-1.5 text-base font-semibold hover:bg-slate-100" @click="agregarPago(m[0])">+ {{ m[1] }}</button></div>

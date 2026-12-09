@@ -36,6 +36,7 @@ const TIPOS = {
   deposito_registrado: ['Depósito al banco', 'normal'],
   entrada_sin_internet: ['Entrada sin internet', 'atencion'],
   entrada_factura: ['Entrada por factura de compra', 'normal'],
+  entrada_corregida: ['Entrada por factura corregida', 'atencion'],
   tiquete_copia_comercio: ['Copia del comercio (tarjeta)', 'normal'],
   unidad_venta: ['Unidad de venta cambiada', 'normal'],
   internet_caido: ['Se cortó la conexión', 'atencion'],

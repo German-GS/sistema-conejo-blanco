@@ -3,7 +3,7 @@ import { computed, onMounted, ref, toRef, watch } from 'vue';
 import { crearProductoCaja, unidadDe, borradorDeEntrada, buscar, hayBorradorEntrada, totalFacturaCuadra, entradasPorEnviar, entradasRechazadas, fotoDeEntrada, fotosPorSubir, guardarEntradaFactura, listarEntradas, pos, reducirFoto, reintentarEntradas, stockDe } from '../../lib/pos.js';
 import { formatearColones } from '../../lib/format.js';
 import { confirmar } from '../../lib/confirmar.js';
-import { nombreUnidad, textoTotales, UNIDADES } from '../../lib/unidades.js';
+import { nombreUnidad, textoCantidad, textoTotales, UNIDADES } from '../../lib/unidades.js';
 import { TASAS_IVA, conIva, docenasAUnidades, redondear2, sinIva, totalParece } from '../../lib/iva.js';
 import { useAuthStore } from '../../stores/auth.js';
 
@@ -70,6 +70,12 @@ const paresDe = (l) => Math.round(Number(l.cantidad)) || 0;
 const modoDe = (l) => (l.modoCosto === 'unitario' ? 'unitario' : 'total');
 // Cómo cuenta la persona la cantidad de esta línea: en unidades (pares, piezas…) o en docenas.
 const contarDe = (l) => l.contar ?? (String(l.docenas ?? '') !== '' ? 'docena' : 'unidad');
+// Cajas o paquetes con varias unidades dentro (el papel dice «12 cajas» y cada caja trae 3 unidades): la cantidad es cajas × unidades por caja.
+function alCajas(l) {
+  const c = Math.round(Number(l.cajas));
+  const u = Math.round(Number(l.porCaja));
+  l.cantidad = c > 0 && u > 0 ? c * u : 0;
+}
 const puedeDocenas = (l) => l.unidad !== 'docena';
 const sinDeLinea = (l) => {
   if (modoDe(l) === 'total') return Number(l.totalLinea) > 0 ? (form.precios === 'con' ? sinIva(Number(l.totalLinea), tasaDe(l)) : Number(l.totalLinea)) : 0;
@@ -100,6 +106,13 @@ function alDocenas(l, ev) {
 function contarEn(l, modo) {
   if (contarDe(l) === modo) return;
   l.contar = modo;
+  if (modo === 'caja') {
+    l.docenas = '';
+    l.cajas = '';
+    l.porCaja = '';
+    l.cantidad = 0;
+    return;
+  }
   if (modo === 'docena') {
     const n = paresDe(l);
     l.docenas = n > 0 && n % 6 === 0 ? String(n / 12) : '';
@@ -158,6 +171,23 @@ const avisos = computed(() => {
 });
 // Verde: cuadra. Ámbar: todavía falta algo (productos, costos o datos). Rojo: los productos suman de más que el papel.
 const semaforo = computed(() => (cuadra.value ? 'verde' : sinCosto.value || !form.precios || !(totalTipeado.value > 0) || diferencia.value > 0 ? 'ambar' : 'rojo'));
+// ---- Validaciones antes de registrar: unidad, costo raro y conteo físico.
+// Costo que se aleja mucho del que ya tiene la tienda: casi siempre es una cantidad o una unidad mal anotada.
+function desvioDeCosto(l) {
+  const c = Number(l.costo);
+  const a = Number(l.costoActual);
+  if (!(c > 0) || !(a > 0)) return null;
+  const r = c / a;
+  return r < 0.7 || r > 1.4 ? Math.round((r - 1) * 100) : null;
+}
+const lineasConDesvio = computed(() => lineas.value.filter((l) => desvioDeCosto(l) !== null));
+// Prendas que se venden de una en una: si el producto está en «pares», conviene revisar la unidad.
+const PRENDAS = /\b(boxers?|calzoncillos?|camisetas?|camisillas?|brasieres?|panti(es)?|pantaletas?|shorts?|fajas?|blusas?)\b/i;
+const unidadDudosa = (l) => (l.unidad ?? 'par') === 'par' && PRENDAS.test(l.nombre ?? '');
+const confirmoConteo = ref(false);
+const confirmoDesvio = ref(false);
+watch(lineas, () => { confirmoConteo.value = false; confirmoDesvio.value = false; }, { deep: true });
+const puedeRegistrar = computed(() => cuadra.value && confirmoConteo.value && (!lineasConDesvio.value.length || confirmoDesvio.value));
 const subtotalDe = (l) => Math.round((Math.round(Number(l.cantidad)) || 0) * (Number(l.costo) || 0) * 100) / 100;
 const etiqueta = (v) => `${v.codigo}${v.color && v.color !== 'Único' ? ` ${v.color}` : ''}`;
 
@@ -496,7 +526,7 @@ onMounted(() => {
       <div v-if="lineas.length" class="rounded-xl border border-slate-200">
         <div v-for="(l, i) in lineas" :key="l.varianteId" class="border-b border-l-4 border-slate-100 px-3 py-2 last:border-b-0" :class="Number(l.costo) > 0 ? '!border-l-green-500' : '!border-l-amber-400'">
           <div class="flex items-start justify-between gap-2">
-            <span class="font-bold">{{ etiqueta(l) }}<span class="block text-xs font-normal text-slate-500">{{ l.nombre }}</span></span>
+            <span class="font-bold">{{ etiqueta(l) }}<span class="ml-2 rounded bg-slate-200 px-1.5 py-0.5 text-xs font-extrabold uppercase text-slate-700">se cuenta en {{ nombreUnidad(l.unidad, 2) }}</span><span class="block text-xs font-normal text-slate-500">{{ l.nombre }}</span></span>
             <button type="button" class="px-2 text-xl text-red-600" :aria-label="`Quitar ${etiqueta(l)}`" @click="lineas.splice(i, 1)">×</button>
           </div>
 
@@ -507,10 +537,20 @@ onMounted(() => {
               <div v-if="puedeDocenas(l)" class="flex overflow-hidden rounded-lg border-2 border-slate-300 text-sm font-bold" role="group" aria-label="Unidad en que cuenta el papel">
                 <button type="button" class="min-h-10 px-3 capitalize" :class="contarDe(l) === 'unidad' ? 'bg-blue-600 text-white' : 'bg-white text-slate-700'" @click="contarEn(l, 'unidad')">{{ nombreUnidad(l.unidad, 2) }}</button>
                 <button type="button" class="min-h-10 border-l-2 border-slate-300 px-3" :class="contarDe(l) === 'docena' ? 'bg-blue-600 text-white' : 'bg-white text-slate-700'" @click="contarEn(l, 'docena')">Docenas</button>
+                <button type="button" class="min-h-10 border-l-2 border-slate-300 px-3" :class="contarDe(l) === 'caja' ? 'bg-blue-600 text-white' : 'bg-white text-slate-700'" @click="contarEn(l, 'caja')">Cajas o paquetes</button>
               </div>
+              <template v-if="contarDe(l) === 'caja'">
+                <label class="flex flex-col text-xs font-semibold text-slate-600">Cajas que dice el papel
+                  <input v-model="l.cajas" type="number" min="1" step="1" inputmode="numeric" class="input !min-h-10 w-28 text-right text-lg font-extrabold" :aria-label="`Cajas de ${etiqueta(l)}`" @input="alCajas(l)" />
+                </label>
+                <span class="pb-2 text-lg font-bold text-slate-500">×</span>
+                <label class="flex flex-col text-xs font-semibold text-slate-600">{{ nombreUnidad(l.unidad, 2) }} por caja
+                  <input v-model="l.porCaja" type="number" min="1" step="1" inputmode="numeric" class="input !min-h-10 w-28 text-right text-lg font-extrabold" :aria-label="`Unidades por caja de ${etiqueta(l)}`" @input="alCajas(l)" />
+                </label>
+              </template>
               <input v-if="contarDe(l) === 'docena'" :value="l.docenas" type="number" min="0" step="0.5" inputmode="decimal" class="input !min-h-10 w-28 text-right text-lg font-extrabold" :aria-label="`Docenas de ${etiqueta(l)}`" @input="alDocenas(l, $event)" />
-              <input v-else v-model="l.cantidad" type="number" min="1" step="1" inputmode="numeric" class="input !min-h-10 w-28 text-right text-lg font-extrabold" :aria-label="`Cantidad de ${etiqueta(l)}`" />
-              <span class="pb-2 text-sm font-bold text-slate-700">{{ contarDe(l) === 'docena' ? `= ${paresDe(l)} ${nombreUnidad(l.unidad, paresDe(l))}` : nombreUnidad(l.unidad, paresDe(l)) }}</span>
+              <input v-else-if="contarDe(l) !== 'caja'" v-model="l.cantidad" type="number" min="1" step="1" inputmode="numeric" class="input !min-h-10 w-28 text-right text-lg font-extrabold" :aria-label="`Cantidad de ${etiqueta(l)}`" />
+              <span class="pb-2 text-sm font-bold text-slate-700">{{ contarDe(l) !== 'unidad' ? `= ${paresDe(l)} ${nombreUnidad(l.unidad, paresDe(l))}` : nombreUnidad(l.unidad, paresDe(l)) }}</span>
             </div>
           </div>
 
@@ -557,6 +597,8 @@ onMounted(() => {
             </label>
           </div>
           <p v-else class="mt-1 text-xs text-slate-500">Precios: 1 detalle {{ l.precio1 ? formatearColones(l.precio1) : '—' }} · 2 promoción {{ l.precio2 ? formatearColones(l.precio2) : '—' }} · 3 mayor {{ l.precio3 ? formatearColones(l.precio3) : '—' }}</p>
+          <p v-if="unidadDudosa(l)" class="mt-1 rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900">Este producto se cuenta en <b>PARES</b>, pero {{ l.nombre }} parece venderse de una en una. Revise que la cantidad sean pares y no unidades; si es una unidad, avise a la administración para cambiar la unidad del producto.</p>
+          <p v-if="desvioDeCosto(l) !== null" class="mt-1 rounded-lg bg-red-100 px-2 py-1 text-xs font-bold text-red-800">El costo de 1 {{ nombreUnidad(l.unidad, 1) }} ({{ formatearColones(l.costo) }}) es {{ Math.abs(desvioDeCosto(l)) }} % {{ desvioDeCosto(l) < 0 ? 'menor' : 'mayor' }} que el costo actual ({{ formatearColones(l.costoActual) }}). Casi siempre es porque la cantidad o la unidad quedaron mal: cuente de nuevo lo que llegó y revise si el papel cuenta en cajas o paquetes.</p>
           <p v-if="preciosBajoCosto(l).length" class="mt-1 rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold text-amber-900">Con este costo, {{ preciosBajoCosto(l).join(', ') }} {{ preciosBajoCosto(l).length > 1 ? 'quedan' : 'queda' }} por debajo del costo y la caja no los podrá cobrar. {{ puedePrecios ? 'Corrija el precio.' : 'Avise a la administración para revisar los precios.' }}</p>
         </div>
         <p class="px-3 py-2 text-right text-sm font-extrabold text-slate-700">{{ textoCantidades }}<span v-if="sinCosto" class="ml-2 font-semibold text-red-700">· falta el costo de {{ sinCosto }}</span></p>
@@ -577,6 +619,15 @@ onMounted(() => {
         <button v-if="parece && !cuadra" type="button" class="mt-2 rounded-lg bg-blue-600 px-3 py-2 text-sm font-bold text-white" @click="form.totalModo = parece">{{ parece === 'con' ? 'Sí, el total de la factura INCLUYE el IVA' : 'Sí, el total de la factura NO incluye el IVA' }}</button>
       </div>
 
+      <div v-if="cuadra" class="rounded-xl border-2 border-blue-300 bg-blue-50 px-3 py-3">
+        <p class="text-sm font-extrabold text-blue-900">Antes de registrar: cuente lo que llegó</p>
+        <ul class="mt-1 text-sm text-blue-900">
+          <li v-for="l in lineas" :key="l.varianteId"><b>{{ textoCantidad(paresDe(l), l.unidad) }}</b> de {{ etiqueta(l) }}<span v-if="contarDe(l) === 'caja'" class="text-xs"> ({{ l.cajas }} cajas × {{ l.porCaja }})</span></li>
+        </ul>
+        <label class="mt-2 flex items-start gap-2 text-sm font-bold text-blue-900"><input v-model="confirmoConteo" type="checkbox" class="mt-1 h-5 w-5" /><span>Conté la mercadería y llegó esa cantidad (no solo lo que dice el papel).</span></label>
+        <label v-if="lineasConDesvio.length" class="mt-2 flex items-start gap-2 text-sm font-bold text-red-800"><input v-model="confirmoDesvio" type="checkbox" class="mt-1 h-5 w-5" /><span>Revisé el costo de {{ lineasConDesvio.map((l) => etiqueta(l)).join(', ') }}: sé que es muy distinto al costo actual y es correcto.</span></label>
+      </div>
+
       <input v-model="form.nota" type="text" maxlength="300" placeholder="Nota (opcional)" class="input" />
 
       <div class="flex flex-wrap items-center gap-2">
@@ -591,7 +642,7 @@ onMounted(() => {
       <p v-if="error" class="rounded-xl bg-red-100 px-3 py-2 text-base font-bold text-red-700">{{ error }}</p>
       <div class="flex gap-2">
         <button type="button" class="flex-1 rounded-xl border-2 border-slate-300 px-4 py-3 text-base font-bold hover:bg-slate-100" @click="abierto = false">Cerrar</button>
-        <button type="button" class="flex-[2] rounded-xl bg-green-600 px-4 py-3 text-lg font-extrabold text-white hover:bg-green-700 disabled:bg-slate-300" :disabled="enviando || procesandoFoto || !cuadra" @click="guardar">{{ enviando ? 'Guardando…' : 'REGISTRAR ENTRADA' }}</button>
+        <button type="button" class="flex-[2] rounded-xl bg-green-600 px-4 py-3 text-lg font-extrabold text-white hover:bg-green-700 disabled:bg-slate-300" :disabled="enviando || procesandoFoto || !puedeRegistrar" @click="guardar">{{ enviando ? 'Guardando…' : 'REGISTRAR ENTRADA' }}</button>
       </div>
     </div>
     <div v-if="ok" class="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-green-100 px-3 py-2">

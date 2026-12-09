@@ -15,6 +15,7 @@ import { PruebasPosService } from './pruebas-pos.service.js';
 import { PerfilesTiendaService } from './perfiles-tienda.service.js';
 import { NotasCreditoTiendaService } from './notas-credito-tienda.service.js';
 import { EntradasFacturaService } from './entradas-factura.service.js';
+import { CorregirEntradaFacturaDto } from './dto/corregir-entrada.dto.js';
 import { AnalisisTiendaService } from './analisis-tienda.service.js';
 import { VigilanciaTiendaService } from './vigilancia-tienda.service.js';
 import { ImpresionTiendaService } from './impresion-tienda.service.js';
@@ -78,6 +79,14 @@ export class PosController {
   @RequirePermissions(Permiso.POS_VER)
   historialEntradas(@Query('desde') desde?: string, @Query('hasta') hasta?: string, @Query('ubicacionId') ubicacionId?: string, @Query('texto') texto?: string) {
     return this.entradasFactura.historial({ desde, hasta, ubicacionId, texto });
+  }
+
+  // Corregir cantidades y costos de una entrada ya guardada (solo administración): deja el antes y el después anotados.
+  @Patch('entradas-factura-historial/:id')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions(Permiso.POS_GESTIONAR)
+  corregirEntrada(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CorregirEntradaFacturaDto, @CurrentUser() usuario: UsuarioAutenticado) {
+    return this.entradasFactura.corregir(usuario.id, id, dto);
   }
 
   @Get('entradas-factura-historial/:id/foto')

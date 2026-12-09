@@ -196,6 +196,7 @@ const ACCIONES = {
   inventario_tienda_aumentado: 'Conteo de inventario en tienda (aumento)',
   inventario_tienda_ajustado: 'Ajuste de inventario en tienda (baja)',
   inventario_tienda_factura: 'Entrada de mercadería por factura de compra',
+  inventario_tienda_factura_corregida: 'Entrada por factura corregida (cantidad o costo)',
   tienda_creada: 'Tienda nueva creada',
   tienda_editada: 'Tienda editada (nombre, activada o desactivada)',
 };

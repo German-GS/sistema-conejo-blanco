@@ -16,6 +16,8 @@ import { verificarPasePortal } from './portal-pase.js';
 // para que el tiempo de respuesta no delate qué correos están registrados.
 const HASH_RELLENO = bcrypt.hashSync('relleno-para-igualar-tiempos', 12);
 
+const HORAS_SESION_TIENDA = 16;
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -179,7 +181,10 @@ export class AuthService {
       v: usuario.versionToken,
       ...(via ? { via } : {}),
     };
-    const horas = await this.sistemaConfig.get<number>('seguridad.sesion_horas');
+    const horasConfig = await this.sistemaConfig.get<number>('seguridad.sesion_horas');
+    // El turno de la tienda dura más que la sesión normal (8 h): si el token vence con la caja abierta, la terminal deja de enviar ventas y el cierre
+    // hasta que se confirme la contraseña (pasó el 8-dic-2026: la sesión venció a las 17:40 y el cierre llegó a las 08:58 del día siguiente).
+    const horas = usuario.rol === Rol.ENCARGADO_TIENDA ? Math.max(horasConfig, HORAS_SESION_TIENDA) : horasConfig;
     return this.jwtService.signAsync(payload, { expiresIn: `${horas}h` });
   }
 

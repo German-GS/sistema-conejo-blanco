@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { avisosDeTarjeta, avisosGenerales, esEfectivoATarjeta } from './vigilancia-tienda.util.js';
+import { avisosDeSinpe, avisosDeTarjeta, avisosGenerales, esEfectivoATarjeta } from './vigilancia-tienda.util.js';
+import { fechaDeReferenciaSinpe } from './referencia-sinpe.util.js';
 
 describe('avisosDeTarjeta', () => {
   it('avisa si la tarjeta no trae voucher', () => {
@@ -36,5 +37,26 @@ describe('avisosGenerales', () => {
   });
   it('sin novedades no avisa', () => {
     expect(avisosGenerales({ anuladasPorDia: [{ dia: 'x', anuladas: 2 }], efectivoATarjeta: 0, sinVoucher: 0, repetidos: 0 })).toEqual([]);
+  });
+});
+
+describe('SINPE: la referencia trae la fecha del pago', () => {
+  it('lee la fecha de una referencia real', () => {
+    expect(fechaDeReferenciaSinpe('2026120710284000667781238')).toBe('2026-12-07');
+    expect(fechaDeReferenciaSinpe(' 2026112715183010100576647 ')).toBe('2026-11-27');
+  });
+  it('no inventa fecha si no parece referencia SINPE', () => {
+    expect(fechaDeReferenciaSinpe('12345')).toBeNull();
+    expect(fechaDeReferenciaSinpe('ABC123456789012345')).toBeNull();
+    expect(fechaDeReferenciaSinpe('2026133210284000667781238')).toBeNull();
+    expect(fechaDeReferenciaSinpe('2026123210284000667781238')).toBeNull();
+    expect(fechaDeReferenciaSinpe(undefined)).toBeNull();
+  });
+  it('avisa si la referencia es de otro día, falta o se repite', () => {
+    const p = (referencia?: string) => [{ medio: 'sinpe', monto: 13600, referencia }];
+    expect(avisosDeSinpe(p('2026120710284000667781238'), '2026-12-08', new Map())).toEqual(['SINPE con referencia del 2026-12-07, no de hoy']);
+    expect(avisosDeSinpe(p('2026120810284000667781238'), '2026-12-08', new Map())).toEqual([]);
+    expect(avisosDeSinpe(p(), '2026-12-08', new Map())).toEqual(['SINPE sin número de referencia (₡13600)']);
+    expect(avisosDeSinpe(p('2026120810284000667781238'), '2026-12-08', new Map([['2026120810284000667781238', 'T01-001200']]))).toEqual(['SINPE 2026120810284000667781238 repetido: ya está en el tiquete T01-001200']);
   });
 });

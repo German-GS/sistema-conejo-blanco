@@ -49,6 +49,16 @@ export class EntradaFacturaTienda {
   @CreateDateColumn({ name: 'creado_en' })
   creadoEn: Date;
 
+  // Si la administración corrigió cantidades o costos después de guardarla (desde el Panel).
+  @Column({ type: 'timestamptz', name: 'corregida_en', nullable: true })
+  corregidaEn: Date | null;
+
+  @Column({ type: 'uuid', name: 'corregida_por_id', nullable: true })
+  corregidaPorId: string | null;
+
+  @Column({ type: 'varchar', length: 200, name: 'correccion_motivo', nullable: true })
+  correccionMotivo: string | null;
+
   @OneToMany(() => EntradaFacturaTiendaLinea, (l) => l.entrada, { cascade: true })
   lineas: Relation<EntradaFacturaTiendaLinea>[];
 }
@@ -111,4 +121,11 @@ export class EntradaFacturaTiendaLinea {
   // Existencia de la tienda antes de la entrada.
   @Column({ type: 'int', name: 'existencia_antes', nullable: true })
   existenciaAntes: number | null;
+
+  // Lo que se guardó la primera vez, si la línea se corrigió después.
+  @Column({ type: 'int', name: 'cantidad_original', nullable: true })
+  cantidadOriginal: number | null;
+
+  @Column({ type: 'decimal', name: 'costo_original', precision: 12, scale: 2, nullable: true })
+  costoOriginal: string | null;
 }

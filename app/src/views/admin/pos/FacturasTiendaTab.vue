@@ -2,12 +2,15 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Cargando from '../../../components/Cargando.vue';
 import { api, ApiError } from '../../../lib/api.js';
+import { useAuthStore } from '../../../stores/auth.js';
 import { descargarCsv } from '../../../lib/csv.js';
 import { fechaHoyISO, formatearColones, formatearFechaHora } from '../../../lib/format.js';
 import { textoCantidad, textoTotales } from '../../../lib/unidades.js';
 
 // Historial de las facturas de compra que se registraron en las cajas: qué llegó, a qué costo y qué precios se aplicaron.
 defineProps({ ubicaciones: { type: Array, default: () => [] } });
+const auth = useAuthStore();
+const puedeCorregir = auth.tienePermiso('pos.gestionar');
 
 const hoy = fechaHoyISO();
 const aMs = (iso) => Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10)));
@@ -78,6 +81,65 @@ async function verFoto(e) {
   }
 }
 
+// ---- Corregir una entrada ya guardada (solo administración): cantidad y costo de cada producto. Queda anotado el antes y el después.
+const corr = ref(null);
+const guardando = ref(false);
+const errorCorr = ref('');
+const redondear2 = (n) => Math.round(n * 100) / 100;
+
+function corregir(e) {
+  errorCorr.value = '';
+  corr.value = {
+    id: e.id,
+    titulo: `${e.proveedor} · factura ${e.numeroFactura}`,
+    tienda: e.tienda,
+    monto: e.monto,
+    motivo: '',
+    filas: e.lineas.map((l) => ({
+      varianteId: l.varianteId,
+      nombre: etiqueta(l),
+      descripcion: l.nombre,
+      unidad: l.unidad,
+      paresAntes: l.pares,
+      costoAntes: l.costo,
+      totalLinea: redondear2(l.pares * (l.costo ?? 0)),
+      cantidad: l.pares,
+      costo: l.costo ?? '',
+    })),
+  };
+}
+// Al cambiar la cantidad, el costo por unidad se ajusta para que el total de la línea siga igual (así el total de la factura sigue cuadrando).
+function alCantidad(f) {
+  const n = Math.round(Number(f.cantidad));
+  if (n >= 1 && f.totalLinea > 0) f.costo = redondear2(f.totalLinea / n);
+}
+const sumaCorr = computed(() => (corr.value ? redondear2(corr.value.filas.reduce((t, f) => t + (Math.round(Number(f.cantidad)) || 0) * (Number(f.costo) || 0), 0)) : 0));
+const paresCorr = computed(() => (corr.value ? corr.value.filas.reduce((t, f) => t + (Math.round(Number(f.cantidad)) || 0), 0) : 0));
+const cuadraCorr = computed(() => corr.value && Math.abs(sumaCorr.value - corr.value.monto) <= Math.max(1, paresCorr.value * 0.005) + 1e-9);
+const hayCambiosCorr = computed(() => corr.value?.filas.some((f) => Math.round(Number(f.cantidad)) !== f.paresAntes || Math.abs((Number(f.costo) || 0) - (f.costoAntes ?? 0)) > 0.004));
+
+async function guardarCorreccion() {
+  const c = corr.value;
+  errorCorr.value = '';
+  if (!hayCambiosCorr.value) return void (errorCorr.value = 'No hay cambios que guardar.');
+  if (!cuadraCorr.value) return void (errorCorr.value = `Los productos suman ${formatearColones(sumaCorr.value)} y la factura es de ${formatearColones(c.monto)} sin IVA. Ajuste los costos.`);
+  if (c.motivo.trim().length < 5) return void (errorCorr.value = 'Escriba el motivo de la corrección.');
+  guardando.value = true;
+  try {
+    const r = await api.patch(`/pos/entradas-factura-historial/${c.id}`, {
+      lineas: c.filas.map((f) => ({ varianteId: f.varianteId, cantidad: Math.round(Number(f.cantidad)), costo: Number(f.costo) })),
+      motivo: c.motivo.trim(),
+    });
+    corr.value = null;
+    await cargar();
+    if (r.avisos?.length) error.value = r.avisos.join(' ');
+  } catch (err) {
+    errorCorr.value = err instanceof ApiError ? err.message : 'No se pudo guardar la corrección.';
+  } finally {
+    guardando.value = false;
+  }
+}
+
 function exportar() {
   const lineas = filas.value.flatMap((e) => e.lineas.map((l) => ({ e, l })));
   descargarCsv(`facturas-de-compra-${desde.value || 'inicio'}-a-${hasta.value || 'hoy'}`, [
@@ -130,12 +192,14 @@ function exportar() {
             <span class="text-sm">
               <b>{{ e.proveedor }}</b> · factura <b>{{ e.numeroFactura }}</b>
               <span v-if="e.prueba" class="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-bold text-amber-800">Prueba</span>
+              <span v-if="e.corregidaEn" class="ml-1 rounded bg-blue-100 px-1.5 py-0.5 text-xs font-bold text-blue-800">Corregida</span>
               <span class="block text-xs text-slate-500">{{ e.tienda }} · registrada {{ formatearFechaHora(e.creadoEn) }} por {{ e.usuario ?? '—' }} · fecha de la factura {{ e.fecha }}</span>
             </span>
             <span class="text-right text-sm font-semibold tabular-nums">{{ textoDe(e) }} · {{ formatearColones(e.monto) }} sin IVA<span class="ml-2 text-xs text-blue-700">{{ abiertas.has(e.id) ? 'Ocultar' : 'Ver productos' }}</span></span>
           </button>
           <div v-if="abiertas.has(e.id)" class="border-t border-slate-100 px-3 py-2">
             <p v-if="e.nota" class="mb-2 text-sm text-slate-600">Nota: {{ e.nota }}</p>
+            <p v-if="e.corregidaEn" class="mb-2 rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-900"><b>Corregida el {{ formatearFechaHora(e.corregidaEn) }}.</b> Motivo: {{ e.correccionMotivo }}</p>
             <div class="tabla-fija rounded-lg border border-slate-200">
               <table class="min-w-full text-sm">
                 <thead class="bg-slate-50 text-left text-xs font-semibold text-slate-600">
@@ -144,17 +208,20 @@ function exportar() {
                 <tbody>
                   <tr v-for="l in e.lineas" :key="l.varianteId" class="border-t border-slate-100 align-top">
                     <td class="px-3 py-2 font-semibold">{{ etiqueta(l) }}<span class="block text-xs font-normal text-slate-500">{{ l.nombre }}</span></td>
-                    <td class="px-3 py-2 text-right font-semibold tabular-nums">{{ textoCantidad(l.pares, l.unidad) }}</td>
+                    <td class="px-3 py-2 text-right font-semibold tabular-nums">{{ textoCantidad(l.pares, l.unidad) }}<span v-if="l.paresOriginal !== null && l.paresOriginal !== undefined && l.paresOriginal !== l.pares" class="block text-xs font-normal text-slate-500">antes: {{ l.paresOriginal }}</span></td>
                     <td class="px-3 py-2 text-right tabular-nums">{{ l.existenciaAntes ?? '—' }}</td>
-                    <td class="px-3 py-2 text-right tabular-nums">{{ dinero(l.costo) }}</td>
+                    <td class="px-3 py-2 text-right tabular-nums">{{ dinero(l.costo) }}<span v-if="l.costoOriginal !== null && l.costoOriginal !== undefined && l.costoOriginal !== l.costo" class="block text-xs text-slate-500">antes: {{ dinero(l.costoOriginal) }}</span></td>
                     <td class="px-3 py-2 tabular-nums">{{ cambio(l.costoAntes, l.costoDespues) ?? 'Sin cambio' }}</td>
                     <td class="px-3 py-2"><template v-if="precios(l).length"><span v-for="p in precios(l)" :key="p" class="block tabular-nums">{{ p }}</span></template><span v-else class="text-slate-500">Sin cambio</span></td>
                   </tr>
                 </tbody>
               </table>
             </div>
-            <button v-if="e.tieneFoto" type="button" class="mt-2 text-sm font-bold text-blue-700 underline" @click="verFoto(e)">Ver foto de la factura</button>
-            <p v-else class="mt-2 text-xs text-slate-500">Sin foto de la factura.</p>
+            <div class="mt-2 flex flex-wrap items-center gap-3">
+              <button v-if="e.tieneFoto" type="button" class="text-sm font-bold text-blue-700 underline" @click="verFoto(e)">Ver foto de la factura</button>
+              <p v-else class="text-xs text-slate-500">Sin foto de la factura.</p>
+              <button v-if="puedeCorregir && !e.prueba" type="button" class="btn-secondary !px-3 !py-1 !text-sm" @click="corregir(e)">Corregir cantidades y costos</button>
+            </div>
           </div>
         </div>
       </div>
@@ -164,6 +231,33 @@ function exportar() {
       <p v-if="foto.cargando" class="text-lg font-bold text-white">Cargando…</p>
       <img v-else-if="foto.foto" :src="foto.foto" alt="Foto de la factura" class="max-h-full max-w-full rounded-xl" />
       <p v-else class="text-lg font-bold text-white">Esta factura no tiene foto.</p>
+    </div>
+    <div v-if="corr" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3" @click.self="corr = null">
+      <form class="max-h-full w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-5" @submit.prevent="guardarCorreccion">
+        <p class="text-lg font-bold text-slate-900">Corregir entrada — {{ corr.titulo }}</p>
+        <p class="text-sm text-slate-500">{{ corr.tienda }}. Total de la factura sin IVA: <b>{{ formatearColones(corr.monto) }}</b>. Al guardar se ajusta el inventario de la tienda (queda un movimiento en el kardex), se recalcula el costo promedio y se anota el antes y el después.</p>
+        <div class="mt-3 flex flex-col gap-3">
+          <div v-for="f in corr.filas" :key="f.varianteId" class="rounded-lg border border-slate-200 p-3">
+            <p class="font-bold">{{ f.nombre }}<span class="block text-xs font-normal text-slate-500">{{ f.descripcion }} · antes: {{ textoCantidad(f.paresAntes, f.unidad) }} a {{ dinero(f.costoAntes) }}</span></p>
+            <div class="mt-2 flex flex-wrap items-end gap-3">
+              <label class="flex flex-col text-xs font-semibold text-slate-600">Cantidad ({{ f.unidad }})
+                <input v-model="f.cantidad" type="number" min="1" step="1" class="input w-32 text-right text-lg font-bold" @input="alCantidad(f)" />
+              </label>
+              <label class="flex flex-col text-xs font-semibold text-slate-600">Costo por unidad sin IVA ₡
+                <input v-model="f.costo" type="number" min="0.01" step="0.01" class="input w-40 text-right text-lg font-bold" />
+              </label>
+              <p class="pb-2 text-sm text-slate-600">Total de la línea: <b>{{ formatearColones((Math.round(Number(f.cantidad)) || 0) * (Number(f.costo) || 0)) }}</b></p>
+            </div>
+          </div>
+        </div>
+        <p class="mt-3 text-sm font-semibold" :class="cuadraCorr ? 'text-green-700' : 'text-red-600'">Los productos suman {{ formatearColones(sumaCorr) }} · {{ cuadraCorr ? 'cuadra con la factura' : 'no cuadra con la factura' }}</p>
+        <div class="mt-3"><label class="label">Motivo de la corrección (obligatorio)</label><input v-model="corr.motivo" class="input" maxlength="200" placeholder="Ej.: el papel dice 12 cajas de 3 y se anotaron 60" /></div>
+        <p v-if="errorCorr" class="mt-2 text-sm font-medium text-red-600">{{ errorCorr }}</p>
+        <div class="mt-4 flex justify-end gap-2">
+          <button type="button" class="btn-secondary" :disabled="guardando" @click="corr = null">Cancelar</button>
+          <button type="submit" class="btn-primary" :disabled="guardando || !hayCambiosCorr">{{ guardando ? 'Guardando…' : 'Guardar corrección' }}</button>
+        </div>
+      </form>
     </div>
   </div>
 </template>

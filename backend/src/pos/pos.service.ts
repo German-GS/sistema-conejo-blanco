@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { avisosDeTarjeta } from './vigilancia-tienda.util.js';
+import { avisosDeSinpe, avisosDeTarjeta } from './vigilancia-tienda.util.js';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { PosVenta, ESTADO_POS_VENTA } from './pos-venta.entity.js';
@@ -568,7 +568,21 @@ export class PosService {
       for (const f of filas) repetidos.set(f.referencia, numeroTexto(tienda.codigo, f.numero));
     }
     const alertasTarjeta = avisosDeTarjeta(v.pagos, repetidos);
-    const alerta = [distintos ? `${distintos} línea(s) con precio distinto al de tienda actual` : null, ...alertasLista, ...alertasNc, ...alertasTarjeta, ...rebajas].filter(Boolean).join(' · ').slice(0, 200) || null;
+    // SINPE: sin referencia, con una referencia de otro día (el número trae la fecha del pago) o repetida en otro tiquete vigente.
+    const referenciasSinpe = [...new Set(v.pagos.filter((p) => p.medio === 'sinpe' && p.referencia?.trim()).map((p) => p.referencia!.trim()))];
+    const repetidosSinpe = new Map<string, string>();
+    if (referenciasSinpe.length) {
+      const filas: Array<{ referencia: string; numero: number }> = await manager.query(
+        `SELECT p.referencia, v2.numero FROM pos_pagos p JOIN pos_ventas v2 ON v2.id = p.venta_id
+         WHERE p.medio = 'sinpe' AND p.referencia = ANY($1::text[]) AND v2.ubicacion_id = $2 AND v2.estado = 'vigente' AND NOT v2.es_prueba AND v2.id <> $3
+           AND v2.fecha > now() - interval '30 days'`,
+        [referenciasSinpe, tienda.id, v.id],
+      );
+      for (const f of filas) repetidosSinpe.set(f.referencia, numeroTexto(tienda.codigo, f.numero));
+    }
+    const diaVenta = new Date(v.fecha).toLocaleDateString('en-CA', { timeZone: ZONA });
+    const alertasSinpe = avisosDeSinpe(v.pagos, diaVenta, repetidosSinpe);
+    const alerta = [distintos ? `${distintos} línea(s) con precio distinto al de tienda actual` : null, ...alertasLista, ...alertasNc, ...alertasTarjeta, ...alertasSinpe, ...rebajas].filter(Boolean).join(' · ').slice(0, 200) || null;
     const cajeroId = await this.cajeroValido(v.cajeroId, usuarioId);
     const cajaId = v.cajaId && (await manager.exists(PosCaja, { where: { id: v.cajaId } })) ? v.cajaId : null;
 

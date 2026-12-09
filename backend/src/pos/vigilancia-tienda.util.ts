@@ -1,4 +1,5 @@
 // Avisos de vigilancia de la caja (puros, para probarlos sin base de datos).
+import { fechaDeReferenciaSinpe } from './referencia-sinpe.util.js';
 
 export interface PagoParaAviso {
   medio: string;
@@ -15,6 +16,24 @@ export function avisosDeTarjeta(pagos: PagoParaAviso[], repetidos: Map<string, s
     const ref = (p.referencia ?? '').trim();
     if (!ref) avisos.push(`Tarjeta sin número de voucher (₡${Number(p.monto).toFixed(0)})`);
     else if (repetidos.has(ref)) avisos.push(`Voucher ${ref} repetido: ya está en el tiquete ${repetidos.get(ref)}`);
+  }
+  return avisos;
+}
+
+// Avisos de un tiquete cobrado con SINPE: sin número de referencia, con una referencia de otro día (el número trae la fecha del pago)
+// o con una referencia que ya está en otro tiquete vigente. `dia` es el día de la venta (AAAA-MM-DD, hora de Costa Rica).
+export function avisosDeSinpe(pagos: PagoParaAviso[], dia: string, repetidos: Map<string, string>): string[] {
+  const avisos: string[] = [];
+  for (const p of pagos) {
+    if (p.medio !== 'sinpe') continue;
+    const ref = (p.referencia ?? '').trim();
+    if (!ref) {
+      avisos.push(`SINPE sin número de referencia (₡${Number(p.monto).toFixed(0)})`);
+      continue;
+    }
+    const fecha = fechaDeReferenciaSinpe(ref);
+    if (fecha && fecha !== dia) avisos.push(`SINPE con referencia del ${fecha}, no de hoy`);
+    if (repetidos.has(ref)) avisos.push(`SINPE ${ref} repetido: ya está en el tiquete ${repetidos.get(ref)}`);
   }
   return avisos;
 }

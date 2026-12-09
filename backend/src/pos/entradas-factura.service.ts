@@ -11,8 +11,12 @@ import { InventarioService } from '../inventario/inventario.service.js';
 import { BitacoraService } from '../bitacora/bitacora.service.js';
 import { VarianteProducto } from '../catalogo/variante-producto.entity.js';
 import { StockUbicacion } from '../inventario/stock-ubicacion.entity.js';
+import { ActividadTiendaService } from '../actividad-tienda/actividad-tienda.service.js';
 import { EntradaFacturaTienda, EntradaFacturaTiendaLinea } from './entradas-factura.entities.js';
+import { calcularCorreccionLinea, sumaDeLineas, textoCorreccionLinea } from './correccion-entrada.util.js';
+import type { CorregirEntradaFacturaDto } from './dto/corregir-entrada.dto.js';
 import type { PosEntradaFacturaDto } from './dto/pos.dto.js';
+import { costoPromedioNuevo } from './costo-promedio.util.js';
 
 const REFERENCIA = 'entrada_factura_tienda';
 // La foto llega reducida desde la terminal; este tope evita guardar cualquier cosa.
@@ -36,14 +40,7 @@ export const claveFactura = (s: string): string => s.normalize('NFD').replace(/[
 export const toleranciaTotalFactura = (pares: number): number => Math.max(1, Math.round(Math.max(pares, 0) * 0.005 * 100) / 100);
 export const totalCuadra = (suma: number, total: number, pares: number): boolean => Math.abs(redondear(suma) - redondear(total)) <= toleranciaTotalFactura(pares) + 1e-9;
 
-// Costo promedio de la tienda tras recibir pares a un costo nuevo: lo que ya había (a su costo) más lo recibido, ponderado por pares.
-// Sin existencias antes, queda el costo de lo recibido; sin costo anterior conocido, se toma el de lo recibido.
-export function costoPromedioNuevo(antes: number, costoAntes: number | null, entran: number, costoEntra: number): number {
-  const previos = Math.max(antes, 0);
-  if (entran <= 0) return costoAntes ?? costoEntra;
-  if (previos === 0) return redondear(costoEntra);
-  return redondear((previos * (costoAntes ?? costoEntra) + entran * costoEntra) / (previos + entran));
-}
+export { costoPromedioNuevo };
 
 export interface PreciosNuevos { p1?: number; p2?: number; p3?: number }
 
@@ -78,6 +75,7 @@ export class EntradasFacturaService {
     private readonly dataSource: DataSource,
     private readonly inventario: InventarioService,
     private readonly bitacora: BitacoraService,
+    private readonly actividad: ActividadTiendaService,
   ) {}
 
   // Solo quien tiene el permiso de modificar el inventario de las tiendas (la gerencia lo tiene siempre).
@@ -240,6 +238,78 @@ export class EntradasFacturaService {
     }
   }
 
+  // Corrige una entrada ya guardada (solo administración): cantidad y costo de cada producto. Ajusta el inventario con un movimiento del kardex,
+  // recalcula el costo promedio si nadie lo movió después, guarda lo original y deja el antes y el después en Actividad y en la bitácora.
+  async corregir(usuarioId: string, id: string, dto: CorregirEntradaFacturaDto): Promise<{ ok: true; avisos: string[] }> {
+    const motivo = dto.motivo?.trim() ?? '';
+    if (motivo.length < 5) throw new BadRequestException('Escriba el motivo de la corrección.');
+    let resumen: { ubicacionId: string; numero: string; proveedor: string; cambios: string[]; avisos: string[] };
+    try {
+      resumen = await this.dataSource.transaction(async (manager) => {
+        const e = await manager.findOne(EntradaFacturaTienda, { where: { id }, lock: { mode: 'pessimistic_write' } });
+        if (!e) throw new Error('La entrada no existe.');
+        const guardadas = await manager.find(EntradaFacturaTiendaLinea, { where: { entradaId: id } });
+        const nuevas = new Map(dto.lineas.map((l) => [l.varianteId, l]));
+        if (nuevas.size !== dto.lineas.length || nuevas.size !== guardadas.length || guardadas.some((l) => !nuevas.has(l.varianteId))) {
+          throw new Error('Deben venir todos los productos de la entrada, ni más ni menos.');
+        }
+        const filas = guardadas.map((l) => ({ l, cantidad: nuevas.get(l.varianteId)!.cantidad, costo: redondear(nuevas.get(l.varianteId)!.costo) }));
+        const monto = Number(e.monto);
+        const paresTotal = filas.reduce((t, f) => t + f.cantidad, 0);
+        const suma = sumaDeLineas(filas);
+        if (!totalCuadra(suma, monto, paresTotal)) {
+          throw new Error(`La suma de los productos (₡${suma.toFixed(2)}) no coincide con el total de la factura sin IVA (₡${monto.toFixed(2)}). Ajuste los costos.`);
+        }
+        const cambiadas = filas.filter((f) => f.cantidad !== f.l.cantidad || f.l.costo === null || Math.abs(f.costo - Number(f.l.costo)) > 0.004);
+        if (!cambiadas.length) throw new Error('No hay cambios que guardar.');
+        const cambios: string[] = [];
+        const avisos: string[] = [];
+        for (const f of cambiadas) {
+          const stock = await manager.findOne(StockUbicacion, { where: { ubicacionId: e.ubicacionId, varianteId: f.l.varianteId }, lock: { mode: 'pessimistic_write' } });
+          const costoViejo = f.l.costo === null ? null : Number(f.l.costo);
+          const r = calcularCorreccionLinea(
+            { codigo: f.l.codigo, cantidad: f.l.cantidad, costo: costoViejo, costoAntes: f.l.costoAntes === null ? null : Number(f.l.costoAntes), costoDespues: f.l.costoDespues === null ? null : Number(f.l.costoDespues), existenciaAntes: f.l.existenciaAntes },
+            f.cantidad,
+            f.costo,
+            stock?.cantidad ?? 0,
+            stock?.costoPromedio ? Number(stock.costoPromedio) : null,
+          );
+          if (r.delta !== 0) {
+            await this.inventario.registrarMovimientoEnTransaccion(manager, {
+              ubicacionId: e.ubicacionId,
+              varianteId: f.l.varianteId,
+              tipo: TipoMovimientoInventario.AJUSTE_CONTEO,
+              cantidad: r.delta,
+              referenciaTipo: 'correccion_entrada_factura',
+              referenciaId: e.id,
+              creadoPorId: usuarioId,
+            });
+          }
+          if (r.nuevoPromedio !== null) await manager.update(StockUbicacion, { ubicacionId: e.ubicacionId, varianteId: f.l.varianteId }, { costoPromedio: r.nuevoPromedio.toFixed(2) });
+          if (r.motivoSinPromedio) avisos.push(r.motivoSinPromedio);
+          await manager.update(EntradaFacturaTiendaLinea, { id: f.l.id }, {
+            cantidad: f.cantidad,
+            costo: f.costo.toFixed(2),
+            ...(r.nuevoPromedio !== null ? { costoDespues: r.nuevoPromedio.toFixed(2) } : {}),
+            cantidadOriginal: f.l.cantidadOriginal ?? f.l.cantidad,
+            costoOriginal: f.l.costoOriginal ?? f.l.costo,
+          });
+          cambios.push(textoCorreccionLinea(f.l.codigo, { cantidad: f.l.cantidad, costo: costoViejo }, { cantidad: f.cantidad, costo: f.costo }));
+        }
+        await manager.update(EntradaFacturaTienda, { id: e.id }, { corregidaEn: new Date(), corregidaPorId: usuarioId, correccionMotivo: motivo.slice(0, 200) });
+        return { ubicacionId: e.ubicacionId, numero: e.numeroFactura, proveedor: e.proveedorNombre, cambios, avisos };
+      });
+    } catch (err) {
+      if (err instanceof BadRequestException) throw err;
+      throw new BadRequestException(err instanceof Error ? err.message : 'No se pudo corregir la entrada.');
+    }
+    const u = await this.dataSource.getRepository(Usuario).findOne({ where: { id: usuarioId }, select: { id: true, email: true } });
+    const detalle = `Factura ${resumen.numero} de ${resumen.proveedor} corregida: ${resumen.cambios.join('; ')}. Motivo: ${motivo}`;
+    await this.bitacora.registrar({ accion: 'inventario_tienda_factura_corregida', usuarioId, usuarioEmail: u?.email ?? '', objetivo: resumen.numero, detalle: detalle.slice(0, 500) });
+    await this.actividad.registrarPanel({ ubicacionId: resumen.ubicacionId, usuarioId, tipo: 'entrada_corregida', detalle });
+    return { ok: true, avisos: resumen.avisos };
+  }
+
   // La foto se sube aparte (la terminal la guarda hasta que el servidor ya tiene la entrada).
   async guardarFoto(usuario: UsuarioConPermisos, id: string, foto: string): Promise<{ ok: true }> {
     const e = await this.dataSource.getRepository(EntradaFacturaTienda).findOne({ where: { id }, select: { id: true, ubicacionId: true } });
@@ -274,6 +344,7 @@ export class EntradasFacturaService {
     const entradas = await this.dataSource.query(
       `SELECT e.id, e.ubicacion_id AS "ubicacionId", ub.nombre AS tienda, ub.codigo AS "tiendaCodigo", e.proveedor_nombre AS proveedor, e.numero_factura AS "numeroFactura",
               e.fecha::text AS fecha, e.monto::float8 AS monto, e.nota, (e.foto IS NOT NULL) AS "tieneFoto", e.creado_en AS "creadoEn", u.nombre AS usuario,
+              e.corregida_en AS "corregidaEn", e.correccion_motivo AS "correccionMotivo",
               EXISTS (SELECT 1 FROM entrada_factura_tienda_lineas l JOIN variantes_producto v ON v.id = l.variante_id JOIN productos p ON p.id = v.producto_id WHERE l.entrada_id = e.id AND p.es_prueba) AS prueba
        FROM entradas_factura_tienda e
        JOIN ubicaciones ub ON ub.id = e.ubicacion_id
@@ -297,7 +368,7 @@ export class EntradasFacturaService {
               l.existencia_antes AS "existenciaAntes", l.costo::float8 AS costo, l.costo_antes::float8 AS "costoAntes", l.costo_despues::float8 AS "costoDespues",
               l.precio_1::float8 AS precio1, l.precio_2::float8 AS precio2, l.precio_3::float8 AS precio3,
               l.precio_1_antes::float8 AS "precio1Antes", l.precio_2_antes::float8 AS "precio2Antes", l.precio_3_antes::float8 AS "precio3Antes",
-              COALESCE(v.unidad_venta, 'par') AS unidad
+              COALESCE(v.unidad_venta, 'par') AS unidad, l.cantidad_original AS "paresOriginal", l.costo_original::float8 AS "costoOriginal"
        FROM entrada_factura_tienda_lineas l
        LEFT JOIN variantes_producto v ON v.id = l.variante_id LEFT JOIN productos p ON p.id = v.producto_id
        WHERE l.entrada_id = ANY($1::uuid[]) ORDER BY l.codigo, l.color`,
