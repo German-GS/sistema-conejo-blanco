@@ -8,6 +8,7 @@ import {
   OneToOne,
   PrimaryGeneratedColumn,
   type Relation,
+  Unique,
 } from 'typeorm';
 import { Pedido } from '../pedidos/pedido.entity.js';
 import { Cliente } from '../clientes/cliente.entity.js';
@@ -23,19 +24,26 @@ import { Ubicacion } from '../ubicaciones/ubicacion.entity.js';
 // — lo único que falta para timbrarla de verdad es firmarla (XAdES, con
 // la llave .p12 de la empresa) y enviarla a la API de Hacienda; ver
 // HaciendaClient. Hasta que eso se conecte, queda en PENDIENTE_ENVIO.
+// Un pedido con productos de las dos sociedades produce una factura por sociedad: (pedido, sociedad) es único.
 @Entity({ name: 'facturas' })
+@Unique(['pedidoId', 'sociedadId'])
 export class Factura {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
   // Nulo en las facturas hechas a mano (origen 'manual'), que no salen de
   // ningún pedido.
-  @OneToOne(() => Pedido, { onDelete: 'RESTRICT', nullable: true })
+  @ManyToOne(() => Pedido, (pedido) => pedido.facturas, { onDelete: 'RESTRICT', nullable: true })
   @JoinColumn({ name: 'pedido_id' })
   pedido: Relation<Pedido> | null;
 
-  @Column({ type: 'uuid', name: 'pedido_id', unique: true, nullable: true })
+  @Column({ type: 'uuid', name: 'pedido_id', nullable: true })
   pedidoId: string | null;
+
+  // Sociedad que emite la factura (id de emisor_config: 'general' = Conejo Dorado, 'jojo-socks'). Todo lo
+  // anterior a las sociedades es de Conejo Dorado, que es el valor por defecto.
+  @Column({ type: 'varchar', length: 20, name: 'sociedad_id', default: 'general' })
+  sociedadId: string;
 
   // 'pedido' = generada desde un pedido; 'manual' = hecha a mano desde
   // Facturas → Nueva factura.

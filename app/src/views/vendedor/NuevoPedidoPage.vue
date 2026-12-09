@@ -8,14 +8,18 @@ import { api, ApiError } from '../../lib/api.js';
 import { formatearColones, fechaHoyISO } from '../../lib/format.js';
 import { redondear } from '../../lib/dinero.js';
 import VerFotosProducto from '../../components/VerFotosProducto.vue';
+import { cargarSociedades, totalesPorSociedad as totalesDeSociedades } from '../../lib/sociedades.js';
+import SelectorSociedad from '../../components/SelectorSociedad.vue';
 
-// Debe coincidir con IVA_PORCENTAJE del backend (common/constants/negocio.constant.ts)
-// — se recalcula igual acá solo para que el vendedor vea el total antes de
-// guardar; el monto real y definitivo siempre lo calcula el servidor.
-const IVA_PORCENTAJE = 13;
+// La sociedad con la que se factura se elige para todo el pedido, arriba (Conejo Dorado 13 % de IVA; Jojo Socks, en
+// régimen simplificado, no cobra). Se recalcula acá solo para que el vendedor vea el total antes de guardar; el monto real y definitivo
+// siempre lo calcula el servidor.
 const UNIDADES_POR_DOCENA = 12;
 
 const router = useRouter();
+
+// Sociedad con la que se factura este pedido (todo el pedido, no por línea).
+const sociedadId = ref('general');
 
 // Tope general de descuento configurado por administración (ver
 // Configuración) — el vendedor puede llegar hasta acá aunque el cliente
@@ -25,6 +29,7 @@ const router = useRouter();
 // hace siempre el backend.
 const descuentoMaximoGeneral = ref(0);
 onMounted(async () => {
+  cargarSociedades();
   try {
     const config = await api.get('/configuracion/descuentos');
     descuentoMaximoGeneral.value = Number(config.descuentoMaximoVendedorPorcentaje);
@@ -221,8 +226,9 @@ function errorLinea(linea) {
 const lineasValidas = computed(() => lineas.value.every((l) => !errorLinea(l)));
 
 // --- Totales ---------------------------------------------------------
+const porSociedad = computed(() => totalesDeSociedades(lineas.value.map((l) => ({ ...l, sociedadId: sociedadId.value })), redondear));
 const subtotal = computed(() => lineas.value.reduce((acc, l) => acc + l.montoLinea, 0));
-const ivaMonto = computed(() => redondear(subtotal.value * (IVA_PORCENTAJE / 100)));
+const ivaMonto = computed(() => redondear(porSociedad.value.reduce((acc, t) => acc + t.ivaMonto, 0)));
 const total = computed(() => subtotal.value + ivaMonto.value);
 
 // --- Guardar ---------------------------------------------------------
@@ -261,6 +267,7 @@ async function guardarPedido() {
       clienteId: clienteSeleccionado.value?.id,
       clienteNuevo: clienteSeleccionado.value ? undefined : clienteNuevoPendiente.value,
       fecha: fecha.value,
+      sociedadId: sociedadId.value,
       tipoPago: tipoPago.value,
       diasCredito: tipoPago.value === 'credito' ? Number(diasCredito.value) : undefined,
       metodoEntrega: metodoEntrega.value,
@@ -283,7 +290,7 @@ async function guardarPedido() {
 // Borrador automático: si la sesión se cierra o se pierde la señal, al volver se puede recuperar el pedido a medias.
 const borrador = usarBorrador({
   clave: 'pedido-nuevo',
-  obtener: () => JSON.parse(JSON.stringify({ cliente: clienteSeleccionado.value, clienteNuevo: clienteNuevoPendiente.value, fecha: fecha.value, tipoPago: tipoPago.value, diasCredito: diasCredito.value, metodoEntrega: metodoEntrega.value, empresaEncomienda: empresaEncomienda.value, lineas: lineas.value })),
+  obtener: () => JSON.parse(JSON.stringify({ cliente: clienteSeleccionado.value, clienteNuevo: clienteNuevoPendiente.value, fecha: fecha.value, tipoPago: tipoPago.value, diasCredito: diasCredito.value, metodoEntrega: metodoEntrega.value, empresaEncomienda: empresaEncomienda.value, sociedadId: sociedadId.value, lineas: lineas.value })),
   aplicar: (d) => {
     clienteSeleccionado.value = d.cliente ?? null;
     clienteNuevoPendiente.value = d.clienteNuevo ?? null;
@@ -292,6 +299,7 @@ const borrador = usarBorrador({
     diasCredito.value = d.diasCredito ?? 30;
     metodoEntrega.value = d.metodoEntrega ?? '';
     empresaEncomienda.value = d.empresaEncomienda ?? '';
+    sociedadId.value = d.sociedadId ?? 'general';
     lineas.value = d.lineas ?? [];
   },
   tieneDatos: (d) => Boolean(d.cliente || d.clienteNuevo) || (d.lineas?.length ?? 0) > 0,
@@ -307,7 +315,10 @@ const borrador = usarBorrador({
 
     <BorradorAviso :borrador="borrador" />
 
-    <h1 class="text-2xl font-bold text-slate-900">Nuevo pedido</h1>
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h1 class="text-2xl font-bold text-slate-900">Nuevo pedido</h1>
+      <SelectorSociedad v-model="sociedadId" />
+    </div>
 
     <!-- 1. Cliente -->
     <section class="card">
@@ -575,7 +586,7 @@ const borrador = usarBorrador({
           <span class="font-medium text-slate-900">{{ formatearColones(subtotal) }}</span>
         </div>
         <div class="flex justify-between">
-          <span class="text-slate-600">IVA ({{ IVA_PORCENTAJE }}%)</span>
+          <span class="text-slate-600">IVA ({{ porSociedad[0]?.iva ?? 13 }}%)</span>
           <span class="font-medium text-slate-900">{{ formatearColones(ivaMonto) }}</span>
         </div>
         <div class="flex justify-between border-t border-slate-200 pt-2 text-xl">

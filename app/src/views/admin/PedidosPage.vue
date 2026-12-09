@@ -182,7 +182,7 @@ watch([filtroClienteId, filtroEstado, filtroProvincia, filtroDesde, filtroHasta]
                 Cliente pendiente
               </span>
               <span
-                v-if="pedido.factura"
+                v-if="pedido.facturas?.length"
                 class="flex items-center gap-1 rounded-full bg-teal-100 px-2 py-0.5 text-xs font-semibold text-teal-700"
               >
                 <Receipt class="size-3" />
@@ -211,7 +211,7 @@ watch([filtroClienteId, filtroEstado, filtroProvincia, filtroDesde, filtroHasta]
               Bodega
             </button>
             <button
-              v-if="pedido.estado === 'activo' && !pedido.factura && puedeAnular"
+              v-if="pedido.estado === 'activo' && !pedido.facturas?.length && puedeAnular"
               type="button"
               class="ml-2 rounded-lg border border-red-300 px-2.5 py-1 text-sm font-semibold text-red-700 hover:bg-red-50"
               @click="anular(pedido, $event)"

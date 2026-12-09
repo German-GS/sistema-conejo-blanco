@@ -59,6 +59,30 @@ export class EmisorConfig {
   @Column({ type: 'date', name: 'emision_desde', nullable: true })
   emisionDesde: string | null;
 
+  // Sociedades de la fábrica (id = 'general' Conejo Dorado, 'jojo-socks'). Ver common/sociedades.ts.
+  @Column({ type: 'varchar', length: 60, name: 'nombre_corto', default: '' })
+  nombreCorto: string;
+
+  // Tarifa de IVA con la que factura esta sociedad (13 normal; 0 para quien está en régimen simplificado).
+  @Column({ type: 'decimal', precision: 5, scale: 2, name: 'iva_porcentaje', default: 13 })
+  ivaPorcentaje: string;
+
+  // false = esta sociedad no emite factura electrónica (régimen simplificado): sus facturas son un documento
+  // interno, no se envían a Hacienda y no piden llave ni CABYS.
+  @Column({ type: 'boolean', name: 'emite_electronica', default: true })
+  emiteElectronica: boolean;
+
+  // Sucursal y terminal de sus consecutivos. Nulos = los de las variables EMISOR_SUCURSAL / EMISOR_TERMINAL.
+  // Cada sociedad usa su propia terminal para que los consecutivos nunca se crucen.
+  @Column({ type: 'varchar', length: 3, nullable: true })
+  sucursal: string | null;
+
+  @Column({ type: 'varchar', length: 5, nullable: true })
+  terminal: string | null;
+
+  @Column({ type: 'integer', default: 0 })
+  orden: number;
+
   @UpdateDateColumn({ name: 'actualizado_en' })
   actualizadoEn: Date;
 }

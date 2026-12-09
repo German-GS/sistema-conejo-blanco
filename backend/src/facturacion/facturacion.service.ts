@@ -16,6 +16,7 @@ import { ContabilidadService, CUENTA } from '../contabilidad/contabilidad.servic
 import { Pedido } from '../pedidos/pedido.entity.js';
 import type { PedidoLinea } from '../pedidos/pedido-linea.entity.js';
 import { EstadoPedido } from '../common/enums/estado-pedido.enum.js';
+import { EstadoFactura } from '../common/enums/estado-factura.enum.js';
 import { TipoMovimientoInventario } from '../common/enums/tipo-movimiento-inventario.enum.js';
 import { TipoPago } from '../common/enums/tipo-pago.enum.js';
 import type { Provincia } from '../common/enums/provincia.enum.js';
@@ -24,6 +25,9 @@ import { sumarDias, diferenciaEnDias, hoyISO } from '../common/utils/fecha.util.
 import { redondear } from '../common/utils/dinero.util.js';
 import { ESTADOS_EMISION, etiquetaEmision } from './estado-emision.js';
 import type { EstadoConexionHacienda } from './hacienda-client.interface.js';
+import { EmisorConfigService } from './emisor-config.service.js';
+import { totalesPorSociedad } from './sociedades.util.js';
+import { SOCIEDAD_PRINCIPAL } from '../common/sociedades.js';
 
 export interface ResumenMensual {
   mes: string;
@@ -36,6 +40,8 @@ export interface ResumenMensual {
 export interface FacturaListado {
   id: string;
   consecutivo: string;
+  sociedadId: string;
+  sociedad: string; // nombre corto de la sociedad que emitió la factura
   numeroOrden: number | null;
   origen: 'pedido' | 'manual';
   cliente: { id: string; nombre: string; provincia: Provincia | null };
@@ -77,7 +83,8 @@ function datosCobro(f: Factura): { anulada: boolean; tipoPago: TipoPago; diasCre
   }
   const pedido = f.pedido!;
   return {
-    anulada: pedido.estado === EstadoPedido.ANULADO,
+    // Con dos sociedades un pedido puede tener dos facturas y anularse una sola: manda su nota de crédito.
+    anulada: pedido.estado === EstadoPedido.ANULADO || Boolean(f.notaCredito),
     tipoPago: pedido.tipoPago,
     diasCredito: pedido.diasCredito,
     numeroOrden: pedido.numeroOrden,
@@ -104,10 +111,11 @@ export class FacturacionService {
     private readonly config: ConfigService,
     private readonly dataSource: DataSource,
     private readonly emision: EmisionService,
+    private readonly emisor: EmisorConfigService,
   ) {}
 
-  buscarPorPedidoId(pedidoId: string): Promise<Factura | null> {
-    return this.facturaRepo.findOne({ where: { pedidoId } });
+  buscarPorPedidoId(pedidoId: string): Promise<Factura[]> {
+    return this.facturaRepo.find({ where: { pedidoId } });
   }
 
   async buscarPorIdOFallar(id: string): Promise<Factura> {
@@ -118,17 +126,19 @@ export class FacturacionService {
     return factura;
   }
 
-  // Arma el comprobante a partir de un pedido ya con cliente registrado.
-  // Ya NO descuenta inventario acá — eso pasa al crear (o editar) el
-  // pedido, para que bodega nunca venda algo que ya no hay (ver
-  // PedidosService.crear/editarLineas). Facturar es puramente el momento
-  // fiscal/contable: arma el comprobante y registra dos asientos, la
-  // venta (ingreso + IVA + cuenta por cobrar/caja) y el costo de lo
-  // vendido (gasto contra el inventario que bodega ya había descontado).
-  // Todo en una sola transacción. El envío a Hacienda queda en manos del
-  // EmisionService (ver emision.service.ts).
-  async facturarPedido(pedidoId: string): Promise<Factura> {
-    const pedido = await this.pedidosService.buscarPorIdOFallar(pedidoId);
+  // Arma los comprobantes de un pedido ya con cliente registrado: UNA FACTURA POR SOCIEDAD (si el pedido mezcla
+  // productos de Conejo Dorado y de Jojo Socks salen dos, cada una con su consecutivo, su cédula de emisor y su
+  // IVA). Ya NO descuenta inventario acá — eso pasa al crear (o editar) el pedido, para que bodega nunca venda
+  // algo que ya no hay (ver PedidosService.crear/editarLineas). Facturar es puramente el momento fiscal/contable:
+  // arma cada comprobante y registra dos asientos por sociedad (la venta: ingreso + IVA + cuenta por cobrar/caja,
+  // y el costo de lo vendido contra el inventario que bodega ya había descontado). Todo en una sola transacción.
+  // El envío a Hacienda queda en manos del EmisionService (ver emision.service.ts).
+  async facturarPedido(pedidoId: string, sociedadId?: string, usuarioId?: string): Promise<Factura[]> {
+    let pedido = await this.pedidosService.buscarPorIdOFallar(pedidoId);
+    // Administración puede elegir la sociedad al facturar, según lo que realmente llegó.
+    if (sociedadId && usuarioId && sociedadId !== (pedido.sociedadId || 'general') && pedido.facturas.length === 0) {
+      pedido = await this.pedidosService.cambiarSociedad(pedidoId, sociedadId, usuarioId);
+    }
 
     if (pedido.estado !== EstadoPedido.ACTIVO) {
       throw new BadRequestException('No se puede facturar un pedido anulado.');
@@ -143,90 +153,102 @@ export class FacturacionService {
         'Este pedido no tiene ubicación de despacho (es un pedido de antes del inventario multi-bodega) — no se puede facturar automáticamente.',
       );
     }
-    const existente = await this.buscarPorPedidoId(pedidoId);
-    if (existente) {
+    if ((await this.buscarPorPedidoId(pedidoId)).length > 0) {
       throw new BadRequestException('Este pedido ya tiene una factura generada.');
     }
 
-    const sucursal = this.config.get<string>('EMISOR_SUCURSAL', '001');
-    const terminal = this.config.get<string>('EMISOR_TERMINAL', '00001');
-    const cedulaEmisor = this.config.getOrThrow<string>('EMISOR_CEDULA');
+    // Una factura por sociedad, con la tarifa de IVA de cada una.
+    const sociedades = await this.emisor.listar();
+    const porSociedad = totalesPorSociedad(pedido.lineas, new Map(sociedades.map((e) => [e.id, Number(e.ivaPorcentaje)])));
+    const emisorDe = new Map(sociedades.map((e) => [e.id, e]));
+    for (const t of porSociedad) {
+      const e = emisorDe.get(t.sociedadId)!;
+      this.emisor.cedulaDe(e); // falla con un mensaje claro si a esa sociedad le falta la cédula
+    }
 
-    const facturaId = await this.dataSource.transaction(async (manager) => {
-      const secuencial = await this.numeracionService.siguienteSecuencialEnTransaccion(
-        manager,
-        sucursal,
-        terminal,
-        TIPO_FACTURA_ELECTRONICA,
-      );
-      const consecutivo = this.numeracionService.armarConsecutivo({
-        sucursal,
-        terminal,
-        tipo: TIPO_FACTURA_ELECTRONICA,
-        secuencial,
-      });
-      const { clave } = this.numeracionService.armarClave({ cedulaEmisor, consecutivo });
+    const facturaIds = await this.dataSource.transaction(async (manager) => {
+      const ids: string[] = [];
+      for (const t of porSociedad) {
+        const e = emisorDe.get(t.sociedadId)!;
+        const { sucursal, terminal } = this.emisor.numeracionDe(e);
+        const cedulaEmisor = this.emisor.cedulaDe(e);
+        const lineasSociedad = pedido.lineas.filter((l) => (l.sociedadId || SOCIEDAD_PRINCIPAL) === t.sociedadId);
 
-      const factura = manager.create(Factura, {
-        pedidoId: pedido.id,
-        clienteId: pedido.clienteId!,
-        tipoComprobante: TIPO_FACTURA_ELECTRONICA,
-        consecutivo,
-        claveNumerica: clave,
-        fecha: hoyISO(),
-        subtotal: pedido.subtotal,
-        ivaPorcentaje: pedido.ivaPorcentaje,
-        ivaMonto: pedido.ivaMonto,
-        total: pedido.total,
-      });
-      const guardada = await manager.save(Factura, factura);
+        const secuencial = await this.numeracionService.siguienteSecuencialEnTransaccion(
+          manager,
+          sucursal,
+          terminal,
+          TIPO_FACTURA_ELECTRONICA,
+        );
+        const consecutivo = this.numeracionService.armarConsecutivo({
+          sucursal,
+          terminal,
+          tipo: TIPO_FACTURA_ELECTRONICA,
+          secuencial,
+        });
+        const { clave } = this.numeracionService.armarClave({ cedulaEmisor, consecutivo });
 
-      // Asiento automático de la venta — partida doble, cuadra siempre
-      // porque sale de los mismos subtotal/iva/total ya calculados.
-      const subtotal = Number(pedido.subtotal);
-      const ivaMonto = Number(pedido.ivaMonto);
-      const total = Number(pedido.total);
-      const cuentaContrapartida = pedido.tipoPago === TipoPago.CREDITO ? CUENTA.CUENTAS_POR_COBRAR : CUENTA.CAJA;
+        const factura = manager.create(Factura, {
+          pedidoId: pedido.id,
+          sociedadId: t.sociedadId,
+          clienteId: pedido.clienteId!,
+          tipoComprobante: TIPO_FACTURA_ELECTRONICA,
+          consecutivo,
+          claveNumerica: clave,
+          fecha: hoyISO(),
+          subtotal: t.subtotal.toFixed(2),
+          ivaPorcentaje: t.ivaPorcentaje.toFixed(2),
+          ivaMonto: t.ivaMonto.toFixed(2),
+          total: t.total.toFixed(2),
+          ...(e.emiteElectronica ? {} : { estado: EstadoFactura.NO_APLICA, mensajeHacienda: 'Esta sociedad no emite factura electrónica: la factura es un documento interno.' }),
+        });
+        const guardada = await manager.save(Factura, factura);
+        ids.push(guardada.id);
 
-      await this.contabilidadService.registrarAsientoEnTransaccion(manager, {
-        fecha: guardada.fecha,
-        descripcion: `Venta — Orden #${pedido.numeroOrden} (factura ${consecutivo})`,
-        origenTipo: REFERENCIA_FACTURA,
-        origenId: guardada.id,
-        lineas: [
-          { codigoCuenta: cuentaContrapartida, debe: total },
-          { codigoCuenta: CUENTA.VENTAS, haber: subtotal },
-          { codigoCuenta: CUENTA.IVA_POR_PAGAR, haber: ivaMonto },
-        ],
-      });
+        // Asiento automático de la venta — partida doble, cuadra siempre porque sale de los mismos
+        // subtotal/iva/total ya calculados. Sin IVA (Jojo Socks) no se asienta IVA por pagar.
+        const cuentaContrapartida = pedido.tipoPago === TipoPago.CREDITO ? CUENTA.CUENTAS_POR_COBRAR : CUENTA.CAJA;
+        const nombre = e.nombreCorto || e.razonSocial;
+        const sufijo = porSociedad.length > 1 ? ` · ${nombre}` : '';
 
-      // Asiento aparte para el costo de lo vendido — reconoce el gasto
-      // contra el inventario que bodega ya había descontado físicamente
-      // al crear/editar el pedido (ver PedidosService). Solo cuenta lo
-      // que tiene costo cargado en el catálogo (VarianteProducto.costo
-      // es opcional) — sin costo no hay con qué armar la línea.
-      const costoVentas = await this.calcularCostoVentas(pedido.lineas);
-      if (costoVentas > 0) {
         await this.contabilidadService.registrarAsientoEnTransaccion(manager, {
           fecha: guardada.fecha,
-          descripcion: `Costo de ventas — Orden #${pedido.numeroOrden} (factura ${consecutivo})`,
+          descripcion: `Venta — Orden #${pedido.numeroOrden} (factura ${consecutivo})${sufijo}`,
           origenTipo: REFERENCIA_FACTURA,
           origenId: guardada.id,
+          sociedadId: t.sociedadId,
           lineas: [
-            { codigoCuenta: CUENTA.COSTO_VENTAS, debe: costoVentas },
-            { codigoCuenta: CUENTA.INVENTARIO, haber: costoVentas },
+            { codigoCuenta: cuentaContrapartida, debe: t.total },
+            { codigoCuenta: CUENTA.VENTAS, haber: t.subtotal },
+            ...(t.ivaMonto > 0 ? [{ codigoCuenta: CUENTA.IVA_POR_PAGAR, haber: t.ivaMonto }] : []),
           ],
         });
-      }
 
-      return guardada.id;
+        // Asiento aparte para el costo de lo vendido — reconoce el gasto contra el inventario que bodega ya
+        // había descontado físicamente al crear/editar el pedido. Solo cuenta lo que tiene costo cargado en el
+        // catálogo (VarianteProducto.costo es opcional) — sin costo no hay con qué armar la línea.
+        const costoVentas = await this.calcularCostoVentas(lineasSociedad);
+        if (costoVentas > 0) {
+          await this.contabilidadService.registrarAsientoEnTransaccion(manager, {
+            fecha: guardada.fecha,
+            descripcion: `Costo de ventas — Orden #${pedido.numeroOrden} (factura ${consecutivo})${sufijo}`,
+            origenTipo: REFERENCIA_FACTURA,
+            origenId: guardada.id,
+            sociedadId: t.sociedadId,
+            lineas: [
+              { codigoCuenta: CUENTA.COSTO_VENTAS, debe: costoVentas },
+              { codigoCuenta: CUENTA.INVENTARIO, haber: costoVentas },
+            ],
+          });
+        }
+      }
+      return ids;
     });
 
-    // El envío a Hacienda va fuera de la transacción de datos: es una
-    // llamada de red (cuando exista de verdad), no debe mantener la
-    // transacción de Postgres abierta esperándola.
-    await this.emision.enviar(facturaId);
-    return this.buscarPorIdOFallar(facturaId);
+    // El envío a Hacienda va fuera de la transacción de datos: es una llamada de red (cuando exista de
+    // verdad), no debe mantener la transacción de Postgres abierta esperándola.
+    for (const id of facturaIds) await this.emision.enviar(id);
+    return Promise.all(facturaIds.map((id) => this.buscarPorIdOFallar(id)));
   }
 
   // Cuántas facturas hay en cada estado de emisión y qué tan lista está la
@@ -296,14 +318,16 @@ export class FacturacionService {
       );
     }
 
-    const sucursal = this.config.get<string>('EMISOR_SUCURSAL', '001');
-    const terminal = this.config.get<string>('EMISOR_TERMINAL', '00001');
-    const cedulaEmisor = this.config.getOrThrow<string>('EMISOR_CEDULA');
+    // Con dos sociedades, anular una factura devuelve solo lo que ELLA facturó (las líneas de su sociedad).
+    const lineasFactura = pedido.lineas.filter((l) => (l.sociedadId || SOCIEDAD_PRINCIPAL) === factura.sociedadId);
+    const emisorFactura = await this.emisor.obtener(factura.sociedadId);
+    const { sucursal, terminal } = this.emisor.numeracionDe(emisorFactura);
+    const cedulaEmisor = this.emisor.cedulaDe(emisorFactura);
 
     const notaId = await this.dataSource.transaction(async (manager) => {
       // Devuelve al stock lo que la factura había descontado — mismo
       // movimiento que usaría una devolución de mercadería.
-      for (const linea of pedido.lineas) {
+      for (const linea of lineasFactura) {
         await this.inventarioService.registrarMovimientoEnTransaccion(manager, {
           ubicacionId: pedido.ubicacionId!,
           varianteId: linea.varianteId,
@@ -341,6 +365,7 @@ export class FacturacionService {
         ivaMonto: factura.ivaMonto,
         total: factura.total,
         usuarioId,
+        ...(emisorFactura.emiteElectronica ? {} : { estado: EstadoFactura.NO_APLICA }),
       });
       const guardada = await manager.save(NotaCredito, nota);
 
@@ -356,9 +381,10 @@ export class FacturacionService {
         descripcion: `Nota de crédito ${consecutivo} — Orden #${pedido.numeroOrden} (anula factura ${factura.consecutivo})`,
         origenTipo: REFERENCIA_NOTA_CREDITO,
         origenId: guardada.id,
+        sociedadId: factura.sociedadId,
         lineas: [
           { codigoCuenta: CUENTA.VENTAS, debe: subtotal },
-          { codigoCuenta: CUENTA.IVA_POR_PAGAR, debe: ivaMonto },
+          ...(ivaMonto > 0 ? [{ codigoCuenta: CUENTA.IVA_POR_PAGAR, debe: ivaMonto }] : []),
           { codigoCuenta: cuentaContrapartida, haber: total },
         ],
       });
@@ -366,13 +392,14 @@ export class FacturacionService {
       // Reversa también el costo de ventas que facturarPedido había
       // reconocido — el inventario ya volvió físicamente arriba, esto
       // deshace el impacto contable para que quede simétrico.
-      const costoVentas = await this.calcularCostoVentas(pedido.lineas);
+      const costoVentas = await this.calcularCostoVentas(lineasFactura);
       if (costoVentas > 0) {
         await this.contabilidadService.registrarAsientoEnTransaccion(manager, {
           fecha: guardada.fecha,
           descripcion: `Nota de crédito ${consecutivo} — reversa costo de ventas Orden #${pedido.numeroOrden}`,
           origenTipo: REFERENCIA_NOTA_CREDITO,
           origenId: guardada.id,
+          sociedadId: factura.sociedadId,
           lineas: [
             { codigoCuenta: CUENTA.INVENTARIO, debe: costoVentas },
             { codigoCuenta: CUENTA.COSTO_VENTAS, haber: costoVentas },
@@ -380,7 +407,14 @@ export class FacturacionService {
         });
       }
 
-      await manager.update(Pedido, pedido.id, { estado: EstadoPedido.ANULADO });
+      // El pedido queda anulado cuando ya no le queda ninguna factura vigente (con dos sociedades puede
+      // anularse una sola y la otra seguir).
+      const vigentes = await manager
+        .createQueryBuilder(Factura, 'f')
+        .leftJoin('notas_credito', 'n', 'n.factura_id = f.id')
+        .where('f.pedido_id = :pedidoId AND f.id <> :id AND n.id IS NULL', { pedidoId: pedido.id, id: factura.id })
+        .getCount();
+      if (vigentes === 0) await manager.update(Pedido, pedido.id, { estado: EstadoPedido.ANULADO });
 
       return guardada.id;
     });
@@ -399,9 +433,10 @@ export class FacturacionService {
     if (existente) throw new BadRequestException('Esta factura ya tiene una nota de crédito.');
 
     const lineas = await this.dataSource.getRepository(FacturaLinea).find({ where: { facturaId: factura.id } });
-    const sucursal = this.config.get<string>('EMISOR_SUCURSAL', '001');
-    const terminal = this.config.get<string>('EMISOR_TERMINAL', '00001');
-    const cedulaEmisor = this.config.getOrThrow<string>('EMISOR_CEDULA');
+    // La nota de crédito sale de la misma sociedad que emitió la factura (su consecutivo, su cédula, sus asientos).
+    const emisorFactura = await this.emisor.obtener(factura.sociedadId);
+    const { sucursal, terminal } = this.emisor.numeracionDe(emisorFactura);
+    const cedulaEmisor = this.emisor.cedulaDe(emisorFactura);
 
     const notaId = await this.dataSource.transaction(async (manager) => {
       for (const linea of lineas) {
@@ -435,6 +470,7 @@ export class FacturacionService {
           ivaMonto: factura.ivaMonto,
           total: factura.total,
           usuarioId,
+          ...(emisorFactura.emiteElectronica ? {} : { estado: EstadoFactura.NO_APLICA }),
         }),
       );
 
@@ -447,6 +483,7 @@ export class FacturacionService {
         descripcion: `Nota de crédito ${consecutivo} (anula factura manual ${factura.consecutivo})`,
         origenTipo: REFERENCIA_NOTA_CREDITO,
         origenId: nota.id,
+        sociedadId: factura.sociedadId,
         lineas: [
           { codigoCuenta: CUENTA.VENTAS, debe: subtotal },
           ...(ivaMonto > 0 ? [{ codigoCuenta: CUENTA.IVA_POR_PAGAR, debe: ivaMonto }] : []),
@@ -463,6 +500,7 @@ export class FacturacionService {
           descripcion: `Nota de crédito ${consecutivo} — reversa costo de ventas factura manual ${factura.consecutivo}`,
           origenTipo: REFERENCIA_NOTA_CREDITO,
           origenId: nota.id,
+          sociedadId: factura.sociedadId,
           lineas: [
             { codigoCuenta: CUENTA.INVENTARIO, debe: costoVentas },
             { codigoCuenta: CUENTA.COSTO_VENTAS, haber: costoVentas },
@@ -547,9 +585,13 @@ export class FacturacionService {
     clienteId?: string;
     provincia?: Provincia;
     vencimiento?: 'vencidas' | 'proximos_7' | 'proximos_30';
+    // Sociedad que emitió la factura (vacío = todas).
+    sociedad?: string;
   }): Promise<FacturaListado[]> {
+    const nombres = new Map((await this.emisor.listar()).map((e) => [e.id, e.nombreCorto || e.razonSocial]));
     const facturas = await this.facturaRepo.find({
       where: {
+        ...(filtros.sociedad ? { sociedadId: filtros.sociedad } : {}),
         ...(filtros.clienteId ? { clienteId: filtros.clienteId } : {}),
         ...(filtros.consecutivo ? { consecutivo: ILike(`%${filtros.consecutivo}%`) } : {}),
         ...(filtros.emision && ESTADOS_EMISION.includes(filtros.emision) ? { estado: filtros.emision as Factura['estado'] } : {}),
@@ -577,6 +619,8 @@ export class FacturacionService {
       return {
         id: f.id,
         consecutivo: f.consecutivo,
+        sociedadId: f.sociedadId,
+        sociedad: nombres.get(f.sociedadId) ?? f.sociedadId,
         numeroOrden: cobro.numeroOrden,
         origen: f.origen,
         cliente: { id: f.cliente.id, nombre: f.cliente.nombre, provincia: f.cliente.provincia },
@@ -628,6 +672,7 @@ export class FacturacionService {
     clienteId?: string;
     provincia?: Provincia;
     vencimiento?: 'vencidas' | 'proximos_7' | 'proximos_30';
+    sociedad?: string;
   }): Promise<Buffer> {
     const facturas = await this.listarFacturas(filtros);
 
@@ -638,6 +683,7 @@ export class FacturacionService {
 
     hoja.columns = [
       { header: 'Consecutivo', key: 'consecutivo', width: 24 },
+      { header: 'Sociedad', key: 'sociedad', width: 18 },
       { header: 'Orden #', key: 'numeroOrden', width: 10 },
       { header: 'Cliente', key: 'cliente', width: 30 },
       { header: 'Provincia', key: 'provincia', width: 14 },
@@ -657,6 +703,7 @@ export class FacturacionService {
     for (const f of facturas) {
       hoja.addRow({
         consecutivo: f.consecutivo,
+        sociedad: f.sociedad,
         numeroOrden: f.numeroOrden ?? 'Manual',
         cliente: f.cliente.nombre,
         provincia: f.cliente.provincia ? etiquetaProvincia(f.cliente.provincia) : '',

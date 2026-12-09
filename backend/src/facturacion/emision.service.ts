@@ -7,6 +7,7 @@ import { EstadoFactura } from '../common/enums/estado-factura.enum.js';
 import { TipoPago } from '../common/enums/tipo-pago.enum.js';
 import { HACIENDA_CLIENT, type HaciendaClient, type ModoHacienda } from './hacienda-client.interface.js';
 import { EmisorConfigService } from './emisor-config.service.js';
+import { SOCIEDAD_PRINCIPAL } from '../common/sociedades.js';
 import { NumeracionService } from './numeracion.service.js';
 import { CorreoService } from './correo.service.js';
 import { ErrorDatosFactura, construirXmlFactura, type DatosFacturaXml, type LineaXml } from './xml-factura.js';
@@ -56,7 +57,7 @@ export class EmisionService {
 
   // Datos planos de la factura para armar el XML (de pedido o hecha a mano).
   async datosXml(f: Factura): Promise<DatosFacturaXml> {
-    const e = await this.emisor.obtener();
+    const e = await this.emisor.obtener(f.sociedadId);
     const manual = f.origen === 'manual';
     const iva = Number(f.ivaPorcentaje);
     const lineas: LineaXml[] = manual
@@ -70,7 +71,7 @@ export class EmisionService {
           cabys: l.variante?.producto?.cabys || null,
           esServicio: !l.varianteId,
         }))
-      : (f.pedido?.lineas ?? []).map((l) => ({
+      : (f.pedido?.lineas ?? []).filter((l) => (l.sociedadId || SOCIEDAD_PRINCIPAL) === f.sociedadId).map((l) => ({
           codigo: l.codigoProducto,
           descripcion: `${l.codigoProducto} — ${l.nombreProducto} (${l.color})`,
           cantidad: l.pares,
@@ -115,7 +116,22 @@ export class EmisionService {
   async enviar(id: string): Promise<Factura> {
     const f = await this.cargarOFallar(id);
     if (f.notaCredito) throw new BadRequestException('Esta factura está anulada con una nota de crédito: no se envía.');
-    if (f.estado === EstadoFactura.ENVIADA || f.estado === EstadoFactura.ACEPTADA) return f;
+    if (f.estado === EstadoFactura.ENVIADA || f.estado === EstadoFactura.ACEPTADA || f.estado === EstadoFactura.NO_APLICA) return f;
+
+    // Una sociedad sin factura electrónica (régimen simplificado) no envía nada a Hacienda.
+    if (!(await this.emisor.obtener(f.sociedadId)).emiteElectronica) {
+      f.estado = EstadoFactura.NO_APLICA;
+      f.mensajeHacienda = 'Esta sociedad no emite factura electrónica: la factura es un documento interno.';
+      return this.facturaRepo.save(f);
+    }
+
+    // La llave y las credenciales de Hacienda de las sociedades que no son la principal todavía no se
+    // configuran (secretos por sociedad): firmar con la llave de Conejo Dorado sería emitir a nombre ajeno.
+    if (this.modo !== 'noop' && f.sociedadId !== SOCIEDAD_PRINCIPAL) {
+      f.estado = EstadoFactura.PENDIENTE_ENVIO;
+      f.mensajeHacienda = 'Falta configurar la llave de Hacienda de esta sociedad: queda pendiente de envío.';
+      return this.facturaRepo.save(f);
+    }
 
     if (this.modo === 'noop') {
       const r = await this.client.enviar(f.claveNumerica, '');
@@ -183,12 +199,11 @@ export class EmisionService {
   async reemitir(id: string): Promise<Factura> {
     const f = await this.cargarOFallar(id);
     if (f.estado !== EstadoFactura.RECHAZADA) throw new BadRequestException('Solo se vuelve a emitir una factura rechazada por Hacienda.');
-    const e = await this.emisor.obtener();
-    const sucursal = this.config.get<string>('EMISOR_SUCURSAL', '001');
-    const terminal = this.config.get<string>('EMISOR_TERMINAL', '00001');
+    const e = await this.emisor.obtener(f.sociedadId);
+    const { sucursal, terminal } = this.emisor.numeracionDe(e);
     const secuencial = await this.numeracion.siguienteSecuencial(sucursal, terminal, TIPO_FACTURA);
     const consecutivo = this.numeracion.armarConsecutivo({ sucursal, terminal, tipo: TIPO_FACTURA, secuencial });
-    const { clave } = this.numeracion.armarClave({ cedulaEmisor: e.cedula, consecutivo });
+    const { clave } = this.numeracion.armarClave({ cedulaEmisor: this.emisor.cedulaDe(e), consecutivo });
     this.logger.log(`Re-emisión: ${f.consecutivo} → ${consecutivo}`);
     f.reemplazaAId = f.id;
     f.consecutivo = consecutivo;
@@ -258,7 +273,7 @@ export class EmisionService {
       return { enviado: false, motivo: 'El correo saliente no está configurado todavía.' };
     }
     try {
-      const e = await this.emisor.obtener();
+      const e = await this.emisor.obtener(f.sociedadId);
       const adjuntos = [{ filename: `factura-${f.consecutivo}.xml`, content: f.xmlEnviado ?? '', contentType: 'application/xml' }];
       if (f.xmlRespuesta) adjuntos.push({ filename: `respuesta-hacienda-${f.consecutivo}.xml`, content: f.xmlRespuesta, contentType: 'application/xml' });
       await this.correo.enviar({
@@ -283,11 +298,17 @@ export class EmisionService {
   }
 
   // Panel de preparación: qué falta en el emisor, las llaves, los CABYS y el correo.
-  async preparacion() {
-    const [conexion, e, correoListo] = await Promise.all([this.client.estadoConexion(), this.emisor.obtener(), this.correo.configurado()]);
+  async preparacion(sociedadId?: string) {
+    const [conexion, e, correoListo, sociedades] = await Promise.all([
+      this.client.estadoConexion(),
+      this.emisor.obtener(sociedadId),
+      this.correo.configurado(),
+      this.emisor.listar(),
+    ]);
     return {
       modo: this.modo,
       conexion,
+      sociedades: sociedades.map((x) => ({ id: x.id, nombreCorto: x.nombreCorto || x.razonSocial })),
       emisor: { datos: e, faltantes: this.emisor.faltantes(e) },
       correo: { configurado: correoListo },
     };

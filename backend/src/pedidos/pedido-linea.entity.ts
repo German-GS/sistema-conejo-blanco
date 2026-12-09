@@ -31,6 +31,14 @@ export class PedidoLinea {
   @Column({ type: 'uuid', name: 'variante_id' })
   varianteId: string;
 
+  // Sociedad que factura esta línea (viene del producto; el vendedor la puede cambiar). Ver common/sociedades.ts.
+  @Column({ type: 'varchar', length: 20, name: 'sociedad_id', default: 'general' })
+  sociedadId: string;
+
+  // Quién la cambió respecto a la sugerida por el producto; nulo = quedó la del producto.
+  @Column({ type: 'uuid', name: 'sociedad_cambiada_por_id', nullable: true })
+  sociedadCambiadaPorId: string | null;
+
   // Snapshot del código+color al momento del pedido, para que la hoja
   // impresa/histórica no dependa de que el catálogo no haya cambiado.
   @Column({ type: 'varchar', length: 30, name: 'codigo_producto' })

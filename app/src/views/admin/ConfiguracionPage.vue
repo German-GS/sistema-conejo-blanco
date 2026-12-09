@@ -4,6 +4,7 @@ import Cargando from '../../components/Cargando.vue';
 import { onMounted, ref } from 'vue';
 import { api, ApiError, API_URL, subirArchivo } from '../../lib/api.js';
 import FacturaEncabezado from '../../components/FacturaEncabezado.vue';
+import { cargarSociedades, sociedades } from '../../lib/sociedades.js';
 
 const cargando = ref(true);
 const error = ref('');
@@ -32,6 +33,8 @@ async function cargar() {
 
 // ---- Datos de la factura (encabezado y textos fijos) ----
 const factura = ref(null);
+// Encabezado de cada sociedad de la fábrica (Conejo Dorado / Jojo Socks): la factura imprime el de su sociedad.
+const sociedadFactura = ref('general');
 const guardandoFactura = ref(false);
 const facturaOk = ref(false);
 const errorFactura = ref('');
@@ -39,10 +42,17 @@ const subiendoLogo = ref(false);
 
 async function cargarFactura() {
   try {
-    factura.value = await api.get('/configuracion/factura');
+    factura.value = await api.get(`/configuracion/factura?sociedad=${sociedadFactura.value}`);
   } catch (err) {
     errorFactura.value = err instanceof ApiError ? err.message : 'No se pudo cargar la configuración de factura.';
   }
+}
+
+async function elegirSociedadFactura(id) {
+  if (id === sociedadFactura.value) return;
+  sociedadFactura.value = id;
+  facturaOk.value = false;
+  await cargarFactura();
 }
 
 async function guardarFactura() {
@@ -51,7 +61,7 @@ async function guardarFactura() {
   guardandoFactura.value = true;
   try {
     const { id: _id, logoUrl: _logo, ...campos } = factura.value;
-    factura.value = await api.patch('/configuracion/factura', campos);
+    factura.value = await api.patch(`/configuracion/factura?sociedad=${sociedadFactura.value}`, campos);
     facturaOk.value = true;
   } catch (err) {
     errorFactura.value = err instanceof ApiError ? err.message : 'No se pudo guardar.';
@@ -68,7 +78,7 @@ async function elegirLogo(ev) {
   try {
     const f = new FormData();
     f.append('logo', archivo);
-    const nueva = await subirArchivo('/configuracion/factura/logo', f);
+    const nueva = await subirArchivo(`/configuracion/factura/logo?sociedad=${sociedadFactura.value}`, f);
     factura.value.logoUrl = nueva.logoUrl;
   } catch (err) {
     errorFactura.value = err instanceof ApiError ? err.message : 'No se pudo subir el logo.';
@@ -79,7 +89,7 @@ async function elegirLogo(ev) {
 }
 
 async function quitarLogo() {
-  const nueva = await api.delete('/configuracion/factura/logo');
+  const nueva = await api.delete(`/configuracion/factura/logo?sociedad=${sociedadFactura.value}`);
   factura.value.logoUrl = nueva.logoUrl;
 }
 
@@ -136,6 +146,7 @@ async function alternarCuenta(c) {
 
 onMounted(() => {
   cargar();
+  cargarSociedades();
   cargarFactura();
   cargarCuentas();
 });
@@ -196,6 +207,19 @@ async function guardar() {
           Encabezado y textos que salen impresos en las facturas hechas a mano. Cada factura guarda una copia al
           emitirse, así que cambiar esto no modifica facturas anteriores.
         </p>
+        <div v-if="sociedades.length > 1" class="mt-3 flex flex-wrap items-center gap-2">
+          <span class="text-sm font-semibold text-slate-600">Sociedad:</span>
+          <button
+            v-for="s in sociedades"
+            :key="s.id"
+            type="button"
+            class="rounded-full border-2 px-4 py-1.5 text-sm font-semibold"
+            :class="sociedadFactura === s.id ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 bg-white text-slate-700'"
+            @click="elegirSociedadFactura(s.id)"
+          >
+            {{ s.nombreCorto }}
+          </button>
+        </div>
       </div>
 
       <div class="flex flex-wrap items-center gap-4">

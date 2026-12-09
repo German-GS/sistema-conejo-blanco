@@ -3,7 +3,7 @@ import ImagenConRespaldo from '../../components/ImagenConRespaldo.vue';
 import { usarBorrador } from '../../lib/borrador.js';
 import BorradorAviso from '../../components/BorradorAviso.vue';
 import Cargando from '../../components/Cargando.vue';
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { ArrowLeft, Eye, Plus, Search, Trash2, X } from '@lucide/vue';
 import { api, ApiError, API_URL } from '../../lib/api.js';
@@ -12,6 +12,8 @@ import { redondear } from '../../lib/dinero.js';
 import { useAuthStore } from '../../stores/auth.js';
 import FacturaDocumento from '../../components/FacturaDocumento.vue';
 import { avisarEmision } from '../../lib/emision.js';
+import SelectorSociedad from '../../components/SelectorSociedad.vue';
+import { cargarSociedades, tarifaSociedad } from '../../lib/sociedades.js';
 
 // Factura hecha a mano, con el mismo orden que Alegra: encabezado,
 // ajustes, información de la factura, ítems, totales, notas, términos,
@@ -44,6 +46,7 @@ const emitiendo = ref(false);
 const verPrevia = ref(false);
 
 const form = reactive({
+  sociedadId: 'general',
   tipoPago: 'contado',
   diasCredito: 30,
   medioPago: 'transferencia',
@@ -56,7 +59,32 @@ const form = reactive({
 });
 const fecha = fechaHoyISO();
 
+// Cada sociedad (Conejo Dorado / Jojo Socks) tiene su encabezado y su IVA. Jojo Socks (régimen simplificado) no cobra:
+// sus líneas llevan 0 % y no se puede cambiar.
+const sinIva = computed(() => Number(tarifaSociedad(form.sociedadId)) === 0);
+watch(
+  () => form.sociedadId,
+  async (id, anterior) => {
+    if (!config.value) return; // la carga inicial trae el encabezado
+    try {
+      const c = await api.get(`/configuracion/factura?sociedad=${encodeURIComponent(id)}`);
+      config.value = c;
+      // Los textos solo se cambian si no los tocó el usuario (siguen siendo los de la sociedad anterior).
+      if (anterior !== undefined) {
+        form.notas = c.notasPredeterminadas;
+        form.terminos = c.terminosCondiciones;
+        form.leyenda = c.leyendaAutorizacion;
+      }
+    } catch (err) {
+      error.value = err instanceof ApiError ? err.message : 'No se pudo cargar el encabezado de esa sociedad.';
+    }
+    const tarifa = Number(tarifaSociedad(id));
+    for (const l of lineas.value) l.impuesto = tarifa === 0 ? 0 : l.impuesto || 13;
+  },
+);
+
 onMounted(async () => {
+  cargarSociedades();
   try {
     const [c, u] = await Promise.all([api.get('/configuracion/factura'), api.get('/ubicaciones')]);
     config.value = c;
@@ -99,7 +127,7 @@ function elegirCliente(c) {
 // ---- Ítems ----
 const lineas = ref([]);
 function lineaVacia() {
-  return { varianteId: null, descripcion: '', cantidad: 1, precio: 0, descuento: 0, impuesto: 13 };
+  return { varianteId: null, descripcion: '', cantidad: 1, precio: 0, descuento: 0, impuesto: sinIva.value ? 0 : 13 };
 }
 function agregarLinea() {
   lineas.value.push(lineaVacia());
@@ -133,7 +161,7 @@ function agregarProducto(producto, variante) {
     cantidad: 12,
     precio: Number(variante.precioPorPar),
     descuento: 0,
-    impuesto: 13,
+    impuesto: sinIva.value ? 0 : 13,
   };
   // Reemplaza la primera línea si está vacía; si no, agrega al final.
   const vacia = lineas.value.findIndex((l) => !l.varianteId && !l.descripcion.trim() && !Number(l.precio));
@@ -236,6 +264,7 @@ async function emitir() {
   try {
     const factura = await api.post('/facturas/manual', {
       clienteId: cliente.value.id,
+      sociedadId: form.sociedadId,
       tipoPago: form.tipoPago,
       ...(form.tipoPago === 'credito' ? { diasCredito: Number(form.diasCredito) } : {}),
       medioPago: form.medioPago,
@@ -286,7 +315,7 @@ const borrador = usarBorrador({
         <ArrowLeft class="size-4" /> Volver a facturas
       </router-link>
       <h1 class="text-xl font-bold text-slate-900">Nueva factura de venta</h1>
-      <span class="w-32" />
+      <SelectorSociedad v-model="form.sociedadId" etiqueta="Factura de" compacto />
     </div>
 
     <Cargando v-if="!config" texto="Cargando…" compacto />
@@ -307,7 +336,7 @@ const borrador = usarBorrador({
             <p v-if="config.correo" class="text-xs">{{ config.correo }}</p>
           </div>
           <div class="ml-auto text-sm text-slate-600">
-            <p class="font-semibold text-slate-900">Factura electrónica</p>
+            <p class="font-semibold text-slate-900">{{ sinIva ? 'Factura' : 'Factura electrónica' }}</p>
             <p>No. <span class="text-slate-500">se asigna al emitir</span></p>
           </div>
         </div>
@@ -416,7 +445,7 @@ const borrador = usarBorrador({
                 <td class="px-1 py-1.5"><input v-model="l.precio" type="number" min="0" step="any" class="input" aria-label="Precio unitario" /></td>
                 <td class="px-1 py-1.5"><input v-model="l.descuento" type="number" min="0" max="100" step="any" class="input" aria-label="Descuento en porcentaje" /></td>
                 <td class="px-1 py-1.5">
-                  <select v-model="l.impuesto" class="input" aria-label="Impuesto">
+                  <select v-model="l.impuesto" :disabled="sinIva" class="input" aria-label="Impuesto">
                     <option v-for="im in IMPUESTOS" :key="im.valor" :value="im.valor">{{ im.etiqueta }}</option>
                   </select>
                 </td>

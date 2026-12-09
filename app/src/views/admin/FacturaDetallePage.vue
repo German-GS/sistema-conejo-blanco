@@ -80,7 +80,7 @@ onMounted(async () => {
         <p v-if="doc.estadoHacienda === 'aceptada'" class="mt-1 text-xs" :class="doc.entregadoCliente ? 'text-green-700' : 'text-slate-500'">
           {{ doc.entregadoCliente ? 'El XML y la respuesta de Hacienda ya se entregaron al correo del cliente.' : 'Todavía no se ha entregado al cliente por correo.' }}
         </p>
-        <p class="mt-1 break-all text-xs text-slate-500">Clave numérica: {{ doc.claveNumerica }}</p>
+        <p v-if="doc.estadoHacienda !== 'no_aplica'" class="mt-1 break-all text-xs text-slate-500">Clave numérica: {{ doc.claveNumerica }}</p>
         <p v-if="doc.enviadaEn" class="text-xs text-slate-500">Enviada a Hacienda: {{ formatearFechaHora(doc.enviadaEn) }}</p>
         <p v-if="doc.resueltaEn" class="text-xs text-slate-500">{{ doc.estadoHacienda === 'aceptada' ? 'Aceptada' : 'Respuesta' }} por Hacienda: {{ formatearFechaHora(doc.resueltaEn) }}</p>
       </div>

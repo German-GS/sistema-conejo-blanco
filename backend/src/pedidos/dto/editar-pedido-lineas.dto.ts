@@ -29,6 +29,12 @@ export class EditarPedidoLineasDto {
   @MaxLength(255)
   motivo?: string;
 
+  // Opcional: cambia la sociedad con la que se factura el pedido.
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  sociedadId?: string;
+
   // Opcional: se manda solo cuando también se corrige la vía de entrega
   // junto con las líneas.
   @IsOptional()

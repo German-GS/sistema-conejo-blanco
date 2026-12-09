@@ -7,14 +7,14 @@ import type { HaciendaClient } from './hacienda-client.interface.js';
 const emisorConfig = {
   razonSocial: 'Conejo Dorado SRL', nombreComercial: 'Conejo Blanco', cedula: '3102123456', tipoIdentificacion: '02', actividadEconomica: '152001',
   proveedorSistemas: '112345678', provincia: '1', canton: '01', distrito: '01', otrasSenas: 'Bodega 4', telefono: '22223333', correo: 'f@ejemplo.cr',
-  cabysPredeterminado: '6403990000000', emisionDesde: null as string | null,
+  cabysPredeterminado: '6403990000000', emisionDesde: null as string | null, emiteElectronica: true,
 };
 const consecutivo = '00100001010000000007';
 const clave = `506261026${'3102123456'.padStart(12, '0')}${consecutivo}112345678`;
 
 function nuevaFactura(extra: Partial<Factura> = {}): Factura {
   return {
-    id: 'f1', origen: 'manual', consecutivo, claveNumerica: clave, estado: EstadoFactura.PENDIENTE_ENVIO, mensajeHacienda: null,
+    id: 'f1', sociedadId: 'general', origen: 'manual', consecutivo, claveNumerica: clave, estado: EstadoFactura.PENDIENTE_ENVIO, mensajeHacienda: null,
     xmlEnviado: null, xmlRespuesta: null, enviadaEn: null, resueltaEn: null, intentosEnvio: 0, intentosConsulta: 0, entregadoCliente: false,
     fechaEntrega: null, reemplazaAId: null, notaCredito: null, creadoEn: new Date('2026-10-26T20:00:00Z'), fecha: '2026-10-26',
     ivaPorcentaje: '13.00', total: '113000.00', tipoPago: 'contado', diasCredito: null, medioPago: 'transferencia',
@@ -24,7 +24,7 @@ function nuevaFactura(extra: Partial<Factura> = {}): Factura {
   } as unknown as Factura;
 }
 
-function armar(modo: string, cliente: Partial<HaciendaClient>, factura: Factura) {
+function armar(modo: string, cliente: Partial<HaciendaClient>, factura: Factura, emisor: typeof emisorConfig = emisorConfig) {
   const guardadas: Factura[] = [];
   const repo = {
     findOne: vi.fn(async () => factura),
@@ -41,7 +41,7 @@ function armar(modo: string, cliente: Partial<HaciendaClient>, factura: Factura)
   const servicio = new EmisionService(
     repo as never,
     { enviar: async () => ({ estado: 'pendiente_envio', mensaje: 'x' }), consultar: async () => ({ estado: 'enviada' }), estadoConexion: async () => ({ conectado: false, modo: 'sin_conectar', faltantes: [] }), ...cliente } as HaciendaClient,
-    { obtener: async () => emisorConfig, faltantes: () => [] } as never,
+    { obtener: async () => emisor, faltantes: () => [], numeracionDe: () => ({ sucursal: '001', terminal: '00001' }), cedulaDe: (e: { cedula: string }) => e.cedula } as never,
     numeracion as never,
     correo as never,
     config as never,
@@ -56,6 +56,26 @@ describe('EmisionService', () => {
     const r = await servicio.enviar('f1');
     expect(r.estado).toBe(EstadoFactura.PENDIENTE_ENVIO);
     expect(r.mensajeHacienda).toMatch(/no configurado/);
+  });
+
+  it('una sociedad distinta de la principal no se firma con la llave de Conejo Dorado: queda pendiente y lo dice', async () => {
+    const f = nuevaFactura({ sociedadId: 'jojo-socks' } as Partial<Factura>);
+    const enviar = vi.fn(async () => ({ estado: 'enviada' as const, mensaje: 'x' }));
+    const { servicio } = armar('pruebas', { enviar }, f);
+    const r = await servicio.enviar('f1');
+    expect(r.estado).toBe(EstadoFactura.PENDIENTE_ENVIO);
+    expect(r.mensajeHacienda).toMatch(/llave de Hacienda de esta sociedad/);
+    expect(enviar).not.toHaveBeenCalled();
+  });
+
+  it('una sociedad sin factura electrónica (régimen simplificado) queda «sin emisión electrónica» y no se envía nada', async () => {
+    const f = nuevaFactura({ sociedadId: 'jojo-socks' } as Partial<Factura>);
+    const enviar = vi.fn(async () => ({ estado: 'enviada' as const, mensaje: 'x' }));
+    const { servicio } = armar('pruebas', { enviar }, f, { ...emisorConfig, emiteElectronica: false });
+    const r = await servicio.enviar('f1');
+    expect(r.estado).toBe(EstadoFactura.NO_APLICA);
+    expect(r.mensajeHacienda).toMatch(/no emite factura electrónica/);
+    expect(enviar).not.toHaveBeenCalled();
   });
 
   it('con conexión y datos completos: queda «enviada» con su XML y la hora', async () => {

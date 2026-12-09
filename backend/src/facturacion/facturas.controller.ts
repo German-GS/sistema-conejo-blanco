@@ -41,9 +41,10 @@ export class FacturasController {
     @Query('provincia') provincia?: Provincia,
     @Query('vencimiento') vencimiento?: Vencimiento,
     @Query('emision') emision?: string,
+    @Query('sociedad') sociedad?: string,
   ) {
     const cons = consecutivo?.replace(/[^0-9A-Za-z-]/g, '').slice(0, 40) || undefined;
-    return this.facturacionService.listarFacturas({ consecutivo: cons, estado, clienteId, provincia, vencimiento, emision });
+    return this.facturacionService.listarFacturas({ consecutivo: cons, estado, clienteId, provincia, vencimiento, emision, sociedad: sociedad || undefined });
   }
 
   // Estado de emisión ante Hacienda: cuántas facturas hay en cada estado y
@@ -90,8 +91,9 @@ export class FacturasController {
     @Query('provincia') provincia?: Provincia,
     @Query('vencimiento') vencimiento?: Vencimiento,
     @Query('emision') emision?: string,
+    @Query('sociedad') sociedad?: string,
   ) {
-    const buffer = await this.facturacionService.generarExcelFacturas({ estado, clienteId, provincia, vencimiento, emision });
+    const buffer = await this.facturacionService.generarExcelFacturas({ estado, clienteId, provincia, vencimiento, emision, sociedad: sociedad || undefined });
     res.set({
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Content-Disposition': 'attachment; filename="facturas.xlsx"',

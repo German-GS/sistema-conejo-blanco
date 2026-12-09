@@ -11,11 +11,13 @@ import { CatalogoModule } from '../catalogo/catalogo.module.js';
 import { UbicacionesModule } from '../ubicaciones/ubicaciones.module.js';
 import { ConfiguracionModule } from '../configuracion/configuracion.module.js';
 import { InventarioModule } from '../inventario/inventario.module.js';
+import { SociedadesModule } from '../facturacion/sociedades.module.js';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([Pedido, PedidoLinea, PedidoContador, PedidoEdicion]),
     ClientesModule,
+    SociedadesModule,
     CatalogoModule,
     UbicacionesModule,
     ConfiguracionModule,

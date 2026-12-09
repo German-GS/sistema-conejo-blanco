@@ -57,6 +57,12 @@ export class CrearFacturaManualDto {
   @IsUUID()
   clienteId: string;
 
+  // Sociedad que emite la factura (Conejo Dorado / Jojo Socks). Si no se manda, Conejo Dorado.
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  sociedadId?: string;
+
   @IsOptional()
   @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'La fecha debe ser YYYY-MM-DD.' })
   fecha?: string;

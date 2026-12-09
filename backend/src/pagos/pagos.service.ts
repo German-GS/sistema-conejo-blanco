@@ -1,3 +1,4 @@
+import { SOCIEDAD_PRINCIPAL } from '../common/sociedades.js';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
@@ -141,6 +142,9 @@ export class PagosService {
 
     const pagoId = await this.dataSource.transaction(async (manager) => {
       const aplicaciones: PagoAplicacion[] = [];
+      // Cuánto se cobra por sociedad: cada factura es de una sociedad (Conejo Dorado / Jojo Socks) y el cobro se
+      // asienta en la contabilidad de la sociedad que facturó.
+      const cobradoPorSociedad = new Map<string, number>();
       if (dto.tipo === 'factura') {
         for (const a of dto.aplicaciones!.filter((x) => x.monto > 0)) {
           // Lock de la factura: dos pagos simultáneos no pueden pasarse del saldo.
@@ -160,6 +164,7 @@ export class PagosService {
             );
           }
           aplicaciones.push(Object.assign(new PagoAplicacion(), { facturaId: factura.id, monto: a.monto.toFixed(2) }));
+          cobradoPorSociedad.set(factura.sociedadId, redondear((cobradoPorSociedad.get(factura.sociedadId) ?? 0) + a.monto));
         }
       }
 
@@ -181,21 +186,25 @@ export class PagosService {
         }),
       );
 
-      // Asiento: la plata entra a la cuenta elegida (banco o caja) y sale
-      // de cuentas por cobrar — o, en otros ingresos, se reconoce el ingreso.
-      await this.contabilidad.registrarAsientoEnTransaccion(manager, {
-        fecha: dto.fecha,
-        descripcion:
-          dto.tipo === 'factura'
-            ? `Recibo de caja #${numero} — pago de ${cliente!.nombre}`
-            : `Recibo de caja #${numero} — ${dto.concepto!.trim()}`,
-        origenTipo: ORIGEN_PAGO,
-        origenId: pago.id,
-        lineas: [
-          { codigoCuenta: cuenta.cuentaContable.codigo, debe: total },
-          { codigoCuenta: dto.tipo === 'factura' ? CUENTA.CUENTAS_POR_COBRAR : CUENTA.OTROS_INGRESOS, haber: total },
-        ],
-      });
+      // Asiento: la plata entra a la cuenta elegida (banco o caja) y sale de cuentas por cobrar — o, en otros
+      // ingresos, se reconoce el ingreso. Un asiento por sociedad cuando el pago cubre facturas de las dos.
+      const partes: Array<[string, number]> = dto.tipo === 'factura' ? [...cobradoPorSociedad.entries()] : [[SOCIEDAD_PRINCIPAL, total]];
+      for (const [sociedadId, monto] of partes) {
+        await this.contabilidad.registrarAsientoEnTransaccion(manager, {
+          fecha: dto.fecha,
+          descripcion:
+            dto.tipo === 'factura'
+              ? `Recibo de caja #${numero} — pago de ${cliente!.nombre}${partes.length > 1 ? ` (${sociedadId})` : ''}`
+              : `Recibo de caja #${numero} — ${dto.concepto!.trim()}`,
+          origenTipo: ORIGEN_PAGO,
+          origenId: pago.id,
+          sociedadId,
+          lineas: [
+            { codigoCuenta: cuenta.cuentaContable.codigo, debe: monto },
+            { codigoCuenta: dto.tipo === 'factura' ? CUENTA.CUENTAS_POR_COBRAR : CUENTA.OTROS_INGRESOS, haber: monto },
+          ],
+        });
+      }
       return pago.id;
     });
     return this.detalle(pagoId);

@@ -19,7 +19,11 @@ const error = ref('');
 const form = reactive({
   razonSocial: '', nombreComercial: '', cedula: '', tipoIdentificacion: '02', actividadEconomica: '', proveedorSistemas: '',
   provincia: '1', canton: '01', distrito: '01', otrasSenas: '', telefono: '', correo: '', cabysPredeterminado: '', emisionDesde: '',
+  nombreCorto: '', ivaPorcentaje: 13, emiteElectronica: true, sucursal: '', terminal: '',
 });
+// La fábrica factura con dos sociedades: cada una con su cédula, su tarifa de IVA y su propia terminal de consecutivos.
+const sociedadActiva = ref('general');
+const esPrincipal = computed(() => sociedadActiva.value === 'general');
 
 const MODOS = {
   noop: { texto: 'Sin conectar', clase: 'bg-amber-100 text-amber-800' },
@@ -31,6 +35,14 @@ function llenar(p) {
   prep.value = p;
   const d = p.emisor.datos;
   for (const k of Object.keys(form)) form[k] = d[k] ?? '';
+  form.ivaPorcentaje = Number(d.ivaPorcentaje ?? 13);
+  form.emiteElectronica = d.emiteElectronica !== false;
+}
+
+async function elegirSociedad(id) {
+  if (id === sociedadActiva.value) return;
+  sociedadActiva.value = id;
+  await cargar();
 }
 
 async function cargar() {
@@ -38,7 +50,7 @@ async function cargar() {
   error.value = '';
   try {
     const [p, r, productos] = await Promise.all([
-      api.get('/facturacion-electronica/preparacion'),
+      api.get(`/facturacion-electronica/preparacion?sociedad=${sociedadActiva.value}`),
       api.get('/facturas/estado-emision'),
       api.get('/catalogo/productos').catch(() => null),
     ]);
@@ -57,7 +69,7 @@ async function guardar() {
   guardando.value = true;
   error.value = '';
   try {
-    llenar(await api.put('/facturacion-electronica/emisor', { ...form, emisionDesde: form.emisionDesde || '' }));
+    llenar(await api.put(`/facturacion-electronica/emisor?sociedad=${sociedadActiva.value}`, { ...form, emisionDesde: form.emisionDesde || '', ivaPorcentaje: Number(form.ivaPorcentaje) }));
     exito('Datos del emisor guardados.');
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : 'No se pudieron guardar los datos.';
@@ -111,7 +123,7 @@ const pasos = computed(() => {
         Se empieza en el <strong>ambiente de pruebas</strong> de Hacienda y, cuando todo funcione, se pasa a producción.
       </p>
 
-      <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+      <div v-if="form.emiteElectronica" class="grid grid-cols-1 gap-3 md:grid-cols-2">
         <section v-for="p in pasos" :key="p.clave" class="card flex flex-col gap-2">
           <p class="flex items-center gap-2 text-base font-semibold text-slate-900">
             <CircleCheck v-if="p.ok" class="size-5 text-green-600" />
@@ -126,9 +138,56 @@ const pasos = computed(() => {
         </section>
       </div>
 
+      <div v-if="prep.sociedades.length > 1" class="flex flex-wrap items-center gap-2">
+        <span class="text-sm font-semibold text-slate-600">Sociedad:</span>
+        <button
+          v-for="s in prep.sociedades"
+          :key="s.id"
+          type="button"
+          class="rounded-full border-2 px-4 py-1.5 text-sm font-semibold"
+          :class="sociedadActiva === s.id ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 bg-white text-slate-700'"
+          @click="elegirSociedad(s.id)"
+        >
+          {{ s.nombreCorto }}
+        </button>
+      </div>
+      <p v-if="!form.emiteElectronica" class="rounded-xl bg-slate-100 p-3 text-sm text-slate-700">
+        Esta sociedad <strong>no emite factura electrónica</strong> (régimen simplificado): sus facturas son un documento interno con su
+        consecutivo, se imprimen con los datos de abajo y <strong>no se envían a Hacienda</strong>. No necesita llave, CABYS ni conexión.
+      </p>
+      <p v-else-if="!esPrincipal" class="rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
+        La llave y las credenciales de Hacienda de esta sociedad todavía no se configuran aquí: sus facturas se crean y quedan
+        <strong>pendientes de envío</strong> hasta que se agregue esa conexión. Los datos de abajo ya se imprimen en sus facturas.
+      </p>
+
       <div class="card flex flex-col gap-3">
         <p class="text-base font-semibold text-slate-900">Datos del emisor</p>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div><label class="label">Nombre corto (como se ve en pantallas) *</label><input v-model="form.nombreCorto" class="input" maxlength="60" /></div>
+          <div>
+            <label class="label">IVA con el que factura</label>
+            <select v-model.number="form.ivaPorcentaje" class="input">
+              <option :value="13">13 % (general)</option>
+              <option :value="4">4 %</option>
+              <option :value="2">2 %</option>
+              <option :value="1">1 %</option>
+              <option :value="0">0 % — sin IVA (régimen simplificado)</option>
+            </select>
+            <p class="mt-1 text-xs text-slate-500">Afecta a los pedidos nuevos. Las facturas ya emitidas no cambian.</p>
+          </div>
+          <div>
+            <label class="label">Sucursal y terminal de los consecutivos</label>
+            <div class="grid grid-cols-2 gap-2">
+              <input v-model="form.sucursal" class="input" inputmode="numeric" maxlength="3" placeholder="001" />
+              <input v-model="form.terminal" class="input" inputmode="numeric" maxlength="5" placeholder="00001" />
+            </div>
+            <p class="mt-1 text-xs text-slate-500">Cada sociedad usa su propia terminal para que los consecutivos no se crucen. Vacío = los de siempre.</p>
+          </div>
+          <label class="flex items-center gap-2 text-sm text-slate-700 sm:col-span-2">
+            <input v-model="form.emiteElectronica" type="checkbox" class="size-4" />
+            Emite factura electrónica a Hacienda
+            <span class="text-xs text-slate-500">(desmarcado = documento interno, por ejemplo régimen simplificado)</span>
+          </label>
           <div><label class="label">Razón social *</label><input v-model="form.razonSocial" class="input" /></div>
           <div><label class="label">Nombre comercial</label><input v-model="form.nombreComercial" class="input" /></div>
           <div><label class="label">Cédula *</label><input v-model="form.cedula" class="input" inputmode="numeric" /></div>

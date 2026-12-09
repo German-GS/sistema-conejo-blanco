@@ -14,7 +14,10 @@ import { EstadoPedido } from '../common/enums/estado-pedido.enum.js';
 import { MetodoEntrega } from '../common/enums/metodo-entrega.enum.js';
 import { TipoMovimientoInventario } from '../common/enums/tipo-movimiento-inventario.enum.js';
 import type { Provincia } from '../common/enums/provincia.enum.js';
-import { IVA_PORCENTAJE, UNIDADES_POR_DOCENA, COLCHON_SOBREVENTA_PARES } from '../common/constants/negocio.constant.js';
+import { UNIDADES_POR_DOCENA, COLCHON_SOBREVENTA_PARES } from '../common/constants/negocio.constant.js';
+import { sociedadValida } from '../common/sociedades.js';
+import { EmisorConfigService } from '../facturacion/emisor-config.service.js';
+import { totalesDePedido, totalesPorSociedad } from '../facturacion/sociedades.util.js';
 import { redondear, formatearColones } from '../common/utils/dinero.util.js';
 import { hoyISO } from '../common/utils/fecha.util.js';
 import type { Cliente } from '../clientes/cliente.entity.js';
@@ -52,6 +55,7 @@ export class PedidosService {
     private readonly ubicacionesService: UbicacionesService,
     private readonly configuracionService: ConfiguracionService,
     private readonly inventarioService: InventarioService,
+    private readonly emisorConfig: EmisorConfigService,
     private readonly dataSource: DataSource,
   ) {}
 
@@ -79,22 +83,22 @@ export class PedidosService {
 
     const pedidos = await this.pedidoRepo.find({
       where,
-      relations: { cliente: true, vendedor: true, ubicacion: true, lineas: true, factura: true },
+      relations: { cliente: true, vendedor: true, ubicacion: true, lineas: true, facturas: true },
       select: { vendedor: { id: true, nombre: true, email: true, rol: true, activo: true } },
       order: { creadoEn: 'DESC' },
     });
 
     // 'facturado'/'activo' dependen de si existe Factura relacionada, no
     // de una columna — se filtran acá, después de traer de la base.
-    if (filtros.estado === 'facturado') return pedidos.filter((p) => p.factura);
-    if (filtros.estado === 'activo') return pedidos.filter((p) => !p.factura);
+    if (filtros.estado === 'facturado') return pedidos.filter((p) => p.facturas.length > 0);
+    if (filtros.estado === 'activo') return pedidos.filter((p) => p.facturas.length === 0);
     return pedidos;
   }
 
   async buscarPorIdOFallar(id: string): Promise<Pedido> {
     const pedido = await this.pedidoRepo.findOne({
       where: { id },
-      relations: { cliente: true, vendedor: true, ubicacion: true, lineas: true, factura: true },
+      relations: { cliente: true, vendedor: true, ubicacion: true, lineas: true, facturas: true },
       select: { vendedor: { id: true, nombre: true, email: true, rol: true, activo: true } },
     });
     if (!pedido) {
@@ -128,6 +132,8 @@ export class PedidosService {
     // contador de numeroOrden.
     const lineas: PedidoLinea[] = [];
     let subtotal = 0;
+    // Una sola sociedad para todo el pedido: la que eligió el vendedor.
+    const sociedadPedido = sociedadValida(dto.sociedadId);
     for (const lineaDto of dto.lineas) {
       const variante = await this.catalogoService.buscarVarianteParaVenta(lineaDto.varianteId);
       const producto = await this.catalogoService.buscarProductoPorIdOFallar(variante.productoId);
@@ -149,6 +155,7 @@ export class PedidosService {
 
       const linea = new PedidoLinea();
       linea.varianteId = variante.id;
+      linea.sociedadId = sociedadPedido;
       linea.codigoProducto = producto.codigo;
       linea.nombreProducto = producto.nombre;
       linea.color = variante.color;
@@ -160,9 +167,11 @@ export class PedidosService {
       lineas.push(linea);
     }
 
-    subtotal = redondear(subtotal);
-    const ivaMonto = redondear(subtotal * (IVA_PORCENTAJE / 100));
-    const total = redondear(subtotal + ivaMonto);
+    // El IVA depende de la sociedad que factura cada línea (Jojo Socks, en régimen simplificado, no cobra).
+    const tot = totalesDePedido(totalesPorSociedad(lineas, await this.emisorConfig.tarifas()));
+    subtotal = tot.subtotal;
+    const ivaMonto = tot.ivaMonto;
+    const total = tot.total;
 
     return this.dataSource.transaction(async (manager) => {
       const numeroOrden = await this.reservarNumeroOrden(manager);
@@ -172,6 +181,7 @@ export class PedidosService {
         clienteId: dto.clienteId ?? null,
         clientePendiente: dto.clienteNuevo ?? null,
         vendedorId,
+        sociedadId: sociedadPedido,
         ubicacionId: ubicacion.id,
         fecha: dto.fecha ?? hoyISO(),
         tipoPago: dto.tipoPago,
@@ -179,7 +189,7 @@ export class PedidosService {
         metodoEntrega: dto.metodoEntrega,
         empresaEncomienda: dto.metodoEntrega === MetodoEntrega.ENCOMIENDA ? dto.empresaEncomienda?.trim() || null : null,
         subtotal: subtotal.toFixed(2),
-        ivaPorcentaje: IVA_PORCENTAJE.toFixed(2),
+        ivaPorcentaje: tot.ivaPorcentaje.toFixed(2),
         ivaMonto: ivaMonto.toFixed(2),
         total: total.toFixed(2),
         estado: EstadoPedido.ACTIVO,
@@ -252,7 +262,7 @@ export class PedidosService {
   // un pedido que ya no existe).
   async anular(id: string, usuarioId: string): Promise<Pedido> {
     const pedido = await this.buscarPorIdOFallar(id);
-    if (pedido.factura) {
+    if (pedido.facturas.length > 0) {
       throw new BadRequestException(
         'Este pedido ya fue facturado — anule la factura desde Facturas (genera una nota de crédito).',
       );
@@ -291,7 +301,7 @@ export class PedidosService {
     if (pedido.estado !== EstadoPedido.ACTIVO) {
       throw new BadRequestException('No se puede editar un pedido anulado.');
     }
-    if (pedido.factura) {
+    if (pedido.facturas.length > 0) {
       throw new BadRequestException('No se puede editar un pedido que ya fue facturado.');
     }
 
@@ -307,6 +317,13 @@ export class PedidosService {
     // se le devuelve. Ver el loop de abajo y la transacción al final.
     const ajustesInventario = new Map<string, number>();
     let subtotal = 0;
+    const sociedades = new Map((await this.emisorConfig.listar()).map((e) => [e.id, e]));
+    const nombreSociedad = (id: string): string => sociedades.get(id)?.nombreCorto || id;
+    // Una sola sociedad para todo el pedido; si no mandan una nueva se conserva la que tenía.
+    const sociedadPedido = dto.sociedadId ? sociedadValida(dto.sociedadId) : pedido.sociedadId || 'general';
+    if (sociedadPedido !== (pedido.sociedadId || 'general')) {
+      cambios.push(`Factura con: ${nombreSociedad(pedido.sociedadId || 'general')} → ${nombreSociedad(sociedadPedido)}`);
+    }
 
     for (const lineaDto of dto.lineas) {
       const anterior = lineasAnteriores.get(lineaDto.varianteId);
@@ -367,6 +384,7 @@ export class PedidosService {
 
       const linea = new PedidoLinea();
       linea.varianteId = lineaDto.varianteId;
+      linea.sociedadId = sociedadPedido;
       linea.codigoProducto = codigoProducto;
       linea.nombreProducto = nombreProducto;
       linea.color = color;
@@ -412,9 +430,10 @@ export class PedidosService {
       throw new BadRequestException('No hay ningún cambio que guardar.');
     }
 
-    subtotal = redondear(subtotal);
-    const ivaMonto = redondear(subtotal * (IVA_PORCENTAJE / 100));
-    const total = redondear(subtotal + ivaMonto);
+    const tot = totalesDePedido(totalesPorSociedad(lineasNuevas, await this.emisorConfig.tarifas()));
+    subtotal = tot.subtotal;
+    const ivaMonto = tot.ivaMonto;
+    const total = tot.total;
 
     await this.dataSource.transaction(async (manager) => {
       await manager.delete(PedidoLinea, { pedidoId: id });
@@ -424,7 +443,9 @@ export class PedidosService {
       await manager.save(PedidoLinea, lineasNuevas);
 
       await manager.update(Pedido, id, {
+        sociedadId: sociedadPedido,
         subtotal: subtotal.toFixed(2),
+        ivaPorcentaje: tot.ivaPorcentaje.toFixed(2),
         ivaMonto: ivaMonto.toFixed(2),
         total: total.toFixed(2),
         ...(dto.metodoEntrega !== undefined ? { metodoEntrega: dto.metodoEntrega } : {}),
@@ -457,6 +478,43 @@ export class PedidosService {
       );
     });
 
+    return this.buscarPorIdOFallar(id);
+  }
+
+  // Cambia la sociedad con la que se factura un pedido que todavía no tiene factura (administración, al facturar,
+  // según lo que realmente llegó). Mueve todas las líneas, recalcula el IVA y deja el cambio en la bitácora.
+  async cambiarSociedad(id: string, sociedadId: string, usuarioId: string): Promise<Pedido> {
+    const pedido = await this.buscarPorIdOFallar(id);
+    const nueva = sociedadValida(sociedadId);
+    if (pedido.estado !== EstadoPedido.ACTIVO) throw new BadRequestException('No se puede cambiar la sociedad de un pedido anulado.');
+    if (pedido.facturas.length > 0) throw new BadRequestException('No se puede cambiar la sociedad de un pedido que ya fue facturado.');
+    const actual = pedido.sociedadId || 'general';
+    if (nueva === actual) return pedido;
+
+    const sociedades = new Map((await this.emisorConfig.listar()).map((e) => [e.id, e]));
+    const nombre = (x: string): string => sociedades.get(x)?.nombreCorto || x;
+    const lineas = pedido.lineas.map((l) => Object.assign(new PedidoLinea(), l, { sociedadId: nueva }));
+    const tot = totalesDePedido(totalesPorSociedad(lineas, await this.emisorConfig.tarifas()));
+
+    await this.dataSource.transaction(async (manager) => {
+      await manager.update(PedidoLinea, { pedidoId: id }, { sociedadId: nueva, sociedadCambiadaPorId: usuarioId });
+      await manager.update(Pedido, id, {
+        sociedadId: nueva,
+        subtotal: tot.subtotal.toFixed(2),
+        ivaPorcentaje: tot.ivaPorcentaje.toFixed(2),
+        ivaMonto: tot.ivaMonto.toFixed(2),
+        total: tot.total.toFixed(2),
+      });
+      await manager.save(
+        PedidoEdicion,
+        manager.create(PedidoEdicion, {
+          pedidoId: id,
+          usuarioId,
+          motivo: 'Cambio de sociedad al facturar',
+          cambios: [`Factura con: ${nombre(actual)} → ${nombre(nueva)}`],
+        }),
+      );
+    });
     return this.buscarPorIdOFallar(id);
   }
 

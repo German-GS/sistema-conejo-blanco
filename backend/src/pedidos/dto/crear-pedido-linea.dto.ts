@@ -1,4 +1,4 @@
-import { IsNumber, IsOptional, IsPositive, IsUUID, Max, Min } from 'class-validator';
+import { IsNumber, IsOptional, IsPositive, IsString, IsUUID, Max, MaxLength, Min } from 'class-validator';
 
 export class CrearPedidoLineaDto {
   @IsUUID()

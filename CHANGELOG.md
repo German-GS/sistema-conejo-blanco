@@ -7,6 +7,16 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.63.0 — 9 dic 2026 — La fábrica factura con dos sociedades (fase 1)
+- **Dos sociedades:** Conejo Dorado SRL (IVA 13 %, todo lo anterior) y Jojo Socks (Corporación Suddhodani S.A., régimen simplificado: sin IVA). El inventario es el mismo; cambia quién factura. Solo la fábrica: las tiendas (POS) no cambian.
+- **Sociedad por pedido:** arriba del pedido nuevo hay un selector «Facturar con» (Conejo Dorado / Jojo Socks); el pedido completo se factura con la que elija el vendedor y el IVA se calcula con su tarifa. Administración puede cambiarla al editar el pedido y también al facturar (según lo que llegó; queda en la bitácora del pedido). Los productos no cambian.
+- **Facturas a mano:** también llevan su selector «Factura de» (encabezado, consecutivo, cédula y asientos de la sociedad elegida). Jojo Socks no admite IVA en sus líneas.
+- **Facturas y notas de crédito:** cada factura sale con el consecutivo, la cédula de emisor, el IVA y el encabezado de su sociedad (Jojo Socks usa su propia terminal). Anular una factura (nota de crédito, también las de facturas a mano) sale de la misma sociedad y devuelve solo lo que facturó.
+- **Contabilidad etiquetada:** cada asiento guarda su sociedad (los anteriores y los de las tiendas quedan en Conejo Dorado); los cobros se asientan en la sociedad de cada factura y las reversas heredan la del original. Los reportes y cierres por sociedad siguen en la fase 2.
+- **Facturación electrónica y Configuración:** pestañas por sociedad con sus datos de emisor, IVA, sucursal y terminal; el encabezado de factura es por sociedad. Jojo Socks (régimen simplificado) **no emite factura electrónica**: sus facturas y notas de crédito quedan en estado «Sin emisión electrónica» (documento interno, con su consecutivo), no se envían a Hacienda ni piden llave, CABYS ni conexión. Se puede cambiar con la casilla «Emite factura electrónica a Hacienda» de cada sociedad. Si una sociedad que sí emite aún no tiene su llave, sus facturas quedan «pendientes de envío» (no se firman con la llave de otra).
+- Facturas: columna y filtro por sociedad (también en el Excel).
+- Base de datos: columnas nuevas con valor por defecto («general» = Conejo Dorado) y la factura pasa de «un pedido, una factura» a «un pedido, una factura por sociedad» (compatible con la versión anterior).
+
 ## 1.62.1 — 9 dic 2026 — Filtros del Panel en tablet: campos separados y sin encimarse
 - En las barras de filtros del Panel (Ventas, Gastos, Entradas por factura, etc.) los campos de fecha, tienda y botones se pegaban y casi se montaban unos sobre otros en tablet. Ahora los campos no se encogen, tienen más espacio entre sí (20 px) y, si no caben, pasan a la línea de abajo.
 

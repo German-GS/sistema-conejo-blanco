@@ -16,8 +16,8 @@ import { HaciendaClientReal } from './hacienda-client.real.js';
 import { EmisionService, modoHacienda } from './emision.service.js';
 import { EmisionCron } from './emision.cron.js';
 import { EmisionController } from './emision.controller.js';
-import { EmisorConfig } from './emisor-config.entity.js';
 import { EmisorConfigService } from './emisor-config.service.js';
+import { SociedadesModule } from './sociedades.module.js';
 import { SecretosService } from './secretos.service.js';
 import { CorreoService } from './correo.service.js';
 import { ConfigService } from '@nestjs/config';
@@ -32,7 +32,8 @@ import { ConfiguracionModule } from '../configuracion/configuracion.module.js';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Factura, FacturaLinea, FacturaContador, NotaCredito, EmisorConfig]),
+    TypeOrmModule.forFeature([Factura, FacturaLinea, FacturaContador, NotaCredito]),
+    SociedadesModule,
     PedidosModule,
     InventarioModule,
     ContabilidadModule,
@@ -48,7 +49,6 @@ import { ConfiguracionModule } from '../configuracion/configuracion.module.js';
     FacturaManualService,
     EmisionService,
     EmisionCron,
-    EmisorConfigService,
     SecretosService,
     CorreoService,
     // Quién habla con Hacienda lo decide HACIENDA_MODO: «noop» (hoy: sin llaves,

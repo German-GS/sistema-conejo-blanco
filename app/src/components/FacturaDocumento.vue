@@ -20,7 +20,7 @@ const numero = (v) => Number(v).toLocaleString('es-CR', { maximumFractionDigits:
       ANULADA
     </p>
 
-    <FacturaEncabezado :encabezado="doc.encabezado" :consecutivo="doc.consecutivo" />
+    <FacturaEncabezado :encabezado="doc.encabezado" :consecutivo="doc.consecutivo" :titulo="doc.estadoHacienda === 'no_aplica' ? 'Factura' : 'Factura electrónica'" />
 
     <div class="mt-6 grid grid-cols-2 gap-x-8 gap-y-1 border-y border-slate-200 py-3 text-sm sm:grid-cols-4">
       <div class="col-span-2">

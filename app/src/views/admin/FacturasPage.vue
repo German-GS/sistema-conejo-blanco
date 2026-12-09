@@ -1,6 +1,7 @@
 <script setup>
 import VistasGuardadas from '../../components/VistasGuardadas.vue';
 import { recordarFiltros, usarLimite } from '../../lib/filtros.js';
+import { cargarSociedades, sociedades } from '../../lib/sociedades.js';
 import MostrarMas from '../../components/MostrarMas.vue';
 import Cargando from '../../components/Cargando.vue';
 import EstadoEmision from '../../components/EstadoEmision.vue';
@@ -39,6 +40,7 @@ const filtroClienteId = ref('');
 const filtroProvincia = ref('');
 const filtroVencimiento = ref('');
 const filtroEmision = ref('');
+const filtroSociedad = ref('');
 const exportando = ref(false);
 
 // El filtro por cliente/provincia/tiempo a vencer solo aplica dentro de
@@ -50,6 +52,7 @@ function paramsActuales() {
   const params = new URLSearchParams();
   params.set('estado', tabActiva.value);
   if (filtroEmision.value) params.set('emision', filtroEmision.value);
+  if (filtroSociedad.value) params.set('sociedad', filtroSociedad.value);
   if (mostrarFiltrosPendientes.value) {
     if (filtroClienteId.value) params.set('clienteId', filtroClienteId.value);
     if (filtroProvincia.value) params.set('provincia', filtroProvincia.value);
@@ -82,6 +85,7 @@ async function cargarEmision() {
 }
 
 onMounted(async () => {
+  cargarSociedades();
   cargarEmision();
   try {
     clientesFiltro.value = await api.get('/clientes');
@@ -91,7 +95,7 @@ onMounted(async () => {
   await cargar();
 });
 
-watch([tabActiva, filtroClienteId, filtroProvincia, filtroVencimiento, filtroEmision], cargar);
+watch([tabActiva, filtroClienteId, filtroProvincia, filtroVencimiento, filtroEmision, filtroSociedad], cargar);
 
 async function exportar() {
   error.value = '';
@@ -152,9 +156,9 @@ async function confirmarAnular(factura) {
 }
 
 // Los filtros se recuerdan al abrir una factura y volver; la lista larga se muestra de a 50.
-recordarFiltros('facturas', { cliente: filtroClienteId, provincia: filtroProvincia, vencimiento: filtroVencimiento, emision: filtroEmision });
+recordarFiltros('facturas', { cliente: filtroClienteId, provincia: filtroProvincia, vencimiento: filtroVencimiento, emision: filtroEmision, sociedad: filtroSociedad });
 const { visibles: facturasVisibles, restantes: facturasRestantes, mostrarMas: mostrarMasFacturas, reiniciar: reiniciarFacturas, paso: pasoFacturas } = usarLimite(() => facturas.value);
-watch([filtroClienteId, filtroProvincia, filtroVencimiento, filtroEmision], reiniciarFacturas);
+watch([filtroClienteId, filtroProvincia, filtroVencimiento, filtroEmision, filtroSociedad], reiniciarFacturas);
 </script>
 
 <template>
@@ -220,12 +224,21 @@ watch([filtroClienteId, filtroProvincia, filtroVencimiento, filtroEmision], rein
       :aplicar="(v) => { filtroClienteId = v.cliente ?? ''; filtroProvincia = v.provincia ?? ''; filtroVencimiento = v.vencimiento ?? ''; }"
     />
     <div class="card flex flex-col gap-4">
-      <div class="max-w-xs">
-        <label class="label">Estado de emisión</label>
-        <select v-model="filtroEmision" class="input">
-          <option value="">Todos</option>
-          <option v-for="(info, clave) in ESTADOS_EMISION" :key="clave" :value="clave">{{ info.texto }}</option>
-        </select>
+      <div class="flex flex-wrap gap-3">
+        <div class="w-full max-w-xs">
+          <label class="label">Estado de emisión</label>
+          <select v-model="filtroEmision" class="input">
+            <option value="">Todos</option>
+            <option v-for="(info, clave) in ESTADOS_EMISION" :key="clave" :value="clave">{{ info.texto }}</option>
+          </select>
+        </div>
+        <div v-if="sociedades.length > 1" class="w-full max-w-xs">
+          <label class="label">Sociedad</label>
+          <select v-model="filtroSociedad" class="input">
+            <option value="">Todas</option>
+            <option v-for="s in sociedades" :key="s.id" :value="s.id">{{ s.nombreCorto }}</option>
+          </select>
+        </div>
       </div>
       <div v-if="mostrarFiltrosPendientes" class="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <div>
@@ -263,7 +276,7 @@ watch([filtroClienteId, filtroProvincia, filtroVencimiento, filtroEmision], rein
                 <span v-if="f.cliente.provincia" class="font-normal text-slate-500"> · {{ etiquetaProvincia(f.cliente.provincia) }}</span>
               </p>
               <p class="text-sm text-slate-500">
-                {{ f.numeroOrden ? `Orden #${f.numeroOrden}` : 'Factura manual' }} · {{ f.consecutivo }} · Facturada {{ formatearFecha(f.fecha) }} ·
+                {{ f.numeroOrden ? `Orden #${f.numeroOrden}` : 'Factura manual' }} · {{ f.consecutivo }}<template v-if="sociedades.length > 1"> · {{ f.sociedad }}</template> · Facturada {{ formatearFecha(f.fecha) }} ·
                 {{ f.tipoPago === 'credito' ? 'Crédito' : 'Contado' }}
               </p>
               <p class="mt-1 flex flex-wrap items-center gap-2">

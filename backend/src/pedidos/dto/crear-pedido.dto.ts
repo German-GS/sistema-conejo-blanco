@@ -61,6 +61,12 @@ export class CrearPedidoDto {
   @Max(3650)
   diasCredito?: number;
 
+  // Sociedad con la que se factura el pedido (Conejo Dorado / Jojo Socks). Si no se manda, Conejo Dorado.
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  sociedadId?: string;
+
   // Vía de distribución: por encomienda o entrega propia.
   @IsEnum(MetodoEntrega)
   metodoEntrega: MetodoEntrega;

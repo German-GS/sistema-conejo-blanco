@@ -1,11 +1,13 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { Factura } from './factura.entity.js';
 import { FacturaLinea } from './factura-linea.entity.js';
 import { NumeracionService } from './numeracion.service.js';
 import { EmisionService } from './emision.service.js';
+import { EmisorConfigService } from './emisor-config.service.js';
+import { EstadoFactura } from '../common/enums/estado-factura.enum.js';
+import { sociedadValida } from '../common/sociedades.js';
 import type { CrearFacturaManualDto } from './dto/crear-factura-manual.dto.js';
 import { ClientesService } from '../clientes/clientes.service.js';
 import { UbicacionesService } from '../ubicaciones/ubicaciones.service.js';
@@ -80,13 +82,17 @@ export class FacturaManualService {
     private readonly configuracionService: ConfiguracionService,
     private readonly cuentasBancarias: CuentasBancariasService,
     private readonly contabilidadService: ContabilidadService,
-    private readonly config: ConfigService,
     private readonly dataSource: DataSource,
     private readonly emision: EmisionService,
+    private readonly emisor: EmisorConfigService,
   ) {}
 
   async crear(dto: CrearFacturaManualDto, usuarioId: string): Promise<Factura> {
     const cliente = await this.clientesService.buscarPorIdOFallar(dto.clienteId);
+    // La factura a mano también es de una sociedad (Conejo Dorado / Jojo Socks): de ahí salen el consecutivo, la
+    // cédula del emisor, el encabezado, el IVA y la sociedad de sus asientos.
+    const sociedadId = sociedadValida(dto.sociedadId);
+    const sociedad = await this.emisor.obtener(sociedadId);
     if (dto.tipoPago === TipoPago.CREDITO && !dto.diasCredito) {
       throw new BadRequestException('Indique los días de crédito.');
     }
@@ -148,16 +154,19 @@ export class FacturaManualService {
     const total = redondear(subtotal + impuestos);
     if (total <= 0) throw new BadRequestException('El total de la factura debe ser mayor a cero.');
 
+    // Una sociedad sin IVA (régimen simplificado) no puede cobrar impuesto en ninguna línea.
+    if (Number(sociedad.ivaPorcentaje) === 0 && dto.lineas.some((l) => l.impuestoPorcentaje > 0)) {
+      throw new BadRequestException(`${sociedad.nombreCorto} no cobra IVA: ponga el impuesto de las líneas en 0 %.`);
+    }
     const tasas = new Set(dto.lineas.map((l) => l.impuestoPorcentaje));
     const ivaPorcentaje = tasas.size === 1 ? [...tasas][0] : 0;
 
-    const encabezado = await this.configuracionService.obtenerFactura();
+    const encabezado = await this.configuracionService.obtenerFactura(sociedadId);
     const cuentasBancarias = await this.cuentasBancarias.textoParaFactura();
     const por = (valor: string | undefined, predeterminado: string) => (valor !== undefined ? valor : predeterminado);
 
-    const sucursal = this.config.get<string>('EMISOR_SUCURSAL', '001');
-    const terminal = this.config.get<string>('EMISOR_TERMINAL', '00001');
-    const cedulaEmisor = this.config.getOrThrow<string>('EMISOR_CEDULA');
+    const { sucursal, terminal } = this.emisor.numeracionDe(sociedad);
+    const cedulaEmisor = this.emisor.cedulaDe(sociedad);
 
     const facturaId = await this.dataSource.transaction(async (manager) => {
       const secuencial = await this.numeracionService.siguienteSecuencialEnTransaccion(
@@ -177,6 +186,8 @@ export class FacturaManualService {
       const factura = manager.create(Factura, {
         pedidoId: null,
         origen: 'manual',
+        sociedadId,
+        ...(sociedad.emiteElectronica ? {} : { estado: EstadoFactura.NO_APLICA, mensajeHacienda: 'Esta sociedad no emite factura electrónica: la factura es un documento interno.' }),
         clienteId: cliente.id,
         tipoComprobante: TIPO_FACTURA_ELECTRONICA,
         consecutivo,
@@ -232,6 +243,7 @@ export class FacturaManualService {
         descripcion: `Venta — factura manual ${consecutivo}`,
         origenTipo: REFERENCIA_FACTURA,
         origenId: guardada.id,
+        sociedadId,
         lineas: [
           { codigoCuenta: contrapartida, debe: total },
           { codigoCuenta: CUENTA.VENTAS, haber: subtotal },
@@ -246,6 +258,7 @@ export class FacturaManualService {
           descripcion: `Costo de ventas — factura manual ${consecutivo}`,
           origenTipo: REFERENCIA_FACTURA,
           origenId: guardada.id,
+          sociedadId,
           lineas: [
             { codigoCuenta: CUENTA.COSTO_VENTAS, debe: costoVentas },
             { codigoCuenta: CUENTA.INVENTARIO, haber: costoVentas },
@@ -269,7 +282,7 @@ export class FacturaManualService {
     if (!f) throw new NotFoundException('La factura no existe.');
 
     const manual = f.origen === 'manual';
-    const actual = await this.configuracionService.obtenerFactura();
+    const actual = await this.configuracionService.obtenerFactura(f.sociedadId);
     const encabezado = manual && f.encabezado
       ? f.encabezado
       : {
@@ -298,7 +311,9 @@ export class FacturaManualService {
           impuestoPorcentaje: Number(l.impuestoPorcentaje),
           subtotal: Number(l.subtotal),
         }))
-      : f.pedido!.lineas.map((l) => ({
+      : f.pedido!.lineas
+        .filter((l) => (l.sociedadId || 'general') === f.sociedadId)
+        .map((l) => ({
           descripcion: `${l.codigoProducto} — ${l.nombreProducto} (${l.color})`,
           cantidad: l.pares,
           precioUnitario: Number(l.precioPorPar),

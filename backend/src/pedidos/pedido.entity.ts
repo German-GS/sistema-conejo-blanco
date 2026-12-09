@@ -5,7 +5,6 @@ import {
   JoinColumn,
   ManyToOne,
   OneToMany,
-  OneToOne,
   PrimaryGeneratedColumn,
   type Relation,
 } from 'typeorm';
@@ -68,6 +67,11 @@ export class Pedido {
   @Column({ type: 'uuid', name: 'ubicacion_id', nullable: true })
   ubicacionId: string | null;
 
+  // Sociedad con la que se factura el pedido ('general' = Conejo Dorado, 'jojo-socks' = Jojo Socks). La elige el
+  // vendedor arriba del pedido y administración la puede cambiar al facturar. Solo la fábrica; las tiendas no la usan.
+  @Column({ type: 'varchar', length: 20, name: 'sociedad_id', default: 'general' })
+  sociedadId: string;
+
   @Column({ type: 'date' })
   fecha: string;
 
@@ -108,9 +112,9 @@ export class Pedido {
   @OneToMany(() => PedidoLinea, (linea) => linea.pedido, { cascade: true })
   lineas: Relation<PedidoLinea>[];
 
-  // Nula hasta que administración factura el pedido (ver FacturacionService).
-  @OneToOne(() => Factura, (factura) => factura.pedido)
-  factura: Relation<Factura> | null;
+  // Vacía hasta que administración factura el pedido (ver FacturacionService); una factura por sociedad.
+  @OneToMany(() => Factura, (factura) => factura.pedido)
+  facturas: Relation<Factura>[];
 
   @CreateDateColumn({ name: 'creado_en' })
   creadoEn: Date;

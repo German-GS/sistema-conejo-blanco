@@ -1,3 +1,4 @@
+import { SOCIEDAD_PRINCIPAL } from '../common/sociedades.js';
 import { BadRequestException, Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
@@ -53,6 +54,8 @@ interface RegistrarAsientoInput {
   origenTipo?: string;
   origenId?: string;
   lineas: LineaAsientoInput[];
+  // Sociedad de la fábrica a cuya contabilidad pertenece (vacío = Conejo Dorado, 'general').
+  sociedadId?: string;
   // Solo para reversas de un período ya cerrado (ver reversarEnTransaccion).
   ignorarCierre?: boolean;
 }
@@ -193,6 +196,7 @@ export class ContabilidadService implements OnModuleInit {
       descripcion: input.descripcion,
       origenTipo: input.origenTipo ?? null,
       origenId: input.origenId ?? null,
+      sociedadId: input.sociedadId ?? SOCIEDAD_PRINCIPAL,
       lineas: input.lineas.map((l) => {
         const cuenta = cuentaPorCodigo.get(l.codigoCuenta);
         if (!cuenta) {
@@ -351,6 +355,7 @@ export class ContabilidadService implements OnModuleInit {
       descripcion: (descripcion ?? `Reversa de «${original.descripcion}» — ${motivo.trim()}`).slice(0, 255),
       origenTipo: 'reversa',
       origenId: original.id,
+      sociedadId: original.sociedadId, // la reversa queda en la contabilidad de la misma sociedad
       lineas: original.lineas.map((l) => ({
         codigoCuenta: l.cuenta.codigo,
         debe: Number(l.haber),

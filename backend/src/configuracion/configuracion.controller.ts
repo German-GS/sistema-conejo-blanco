@@ -1,7 +1,7 @@
 import { Permiso } from '../common/enums/permiso.enum.js';
 import { RequirePermissions } from '../auth/decorators/permissions.decorator.js';
 import { PermissionsGuard } from '../auth/guards/permissions.guard.js';
-import { BadRequestException, Body, Controller, Delete, Get, Patch, Post, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Patch, Post, Query, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -48,15 +48,15 @@ export class ConfiguracionController {
   // formulario de factura lo necesita para mostrarlo), lo edita solo
   // Administración.
   @Get('factura')
-  obtenerFactura() {
-    return this.configuracionService.obtenerFactura();
+  obtenerFactura(@Query('sociedad') sociedad?: string) {
+    return this.configuracionService.obtenerFactura(sociedad);
   }
 
   @Patch('factura')
   @UseGuards(PermissionsGuard)
   @RequirePermissions(Permiso.CONFIGURACION_GESTIONAR)
-  actualizarFactura(@Body() dto: ActualizarConfiguracionFacturaDto) {
-    return this.configuracionService.actualizarFactura(dto);
+  actualizarFactura(@Body() dto: ActualizarConfiguracionFacturaDto, @Query('sociedad') sociedad?: string) {
+    return this.configuracionService.actualizarFactura(dto, sociedad);
   }
 
   // Sube el logo (nombre random, nunca el original — igual que las fotos
@@ -81,16 +81,16 @@ export class ConfiguracionController {
       },
     }),
   )
-  subirLogo(@UploadedFile() archivo?: Express.Multer.File) {
+  subirLogo(@UploadedFile() archivo?: Express.Multer.File, @Query('sociedad') sociedad?: string) {
     if (!archivo) throw new BadRequestException('No se recibió ninguna imagen.');
     verificarArchivoSubido(archivo);
-    return this.configuracionService.guardarLogo(`/uploads/empresa/${archivo.filename}`);
+    return this.configuracionService.guardarLogo(`/uploads/empresa/${archivo.filename}`, sociedad);
   }
 
   @Delete('factura/logo')
   @UseGuards(PermissionsGuard)
   @RequirePermissions(Permiso.CONFIGURACION_GESTIONAR)
-  quitarLogo() {
-    return this.configuracionService.quitarLogo();
+  quitarLogo(@Query('sociedad') sociedad?: string) {
+    return this.configuracionService.quitarLogo(sociedad);
   }
 }

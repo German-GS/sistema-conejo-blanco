@@ -1,6 +1,6 @@
 <script setup>
 import Cargando from '../../components/Cargando.vue';
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { ArrowLeft, Printer, ClipboardList, TriangleAlert, Search, Receipt, Pencil, Plus, Trash2, History } from '@lucide/vue';
 import { api, ApiError } from '../../lib/api.js';
@@ -10,6 +10,8 @@ import { TIPOS_IDENTIFICACION } from '../../lib/clientes.js';
 import VerFotosProducto from '../../components/VerFotosProducto.vue';
 import EstadoEmision from '../../components/EstadoEmision.vue';
 import { avisarEmision, estadoEmision } from '../../lib/emision.js';
+import { cargarSociedades, sociedades, nombreSociedad } from '../../lib/sociedades.js';
+import SelectorSociedad from '../../components/SelectorSociedad.vue';
 
 const props = defineProps({ id: { type: String, required: true } });
 const router = useRouter();
@@ -21,6 +23,11 @@ const error = ref('');
 // Editar/anular pedidos ya guardados es lo mismo permiso — quien puede
 // gestionar pedidos puede corregirlos (ej. faltante detectado en bodega).
 const puedeGestionar = auth.tienePermiso('pedidos.gestionar');
+cargarSociedades();
+const variasSociedades = computed(() => sociedades.value.length > 1);
+// La sociedad con la que se factura es del pedido completo (el vendedor la elige al crearlo y administración la puede
+// cambiar al facturar). Un pedido de antes con líneas de las dos sociedades todavía puede tener dos facturas.
+const facturasPedido = computed(() => pedido.value?.facturas ?? []);
 
 async function cargarPedido() {
   pedido.value = await api.get(`/pedidos/${props.id}`);
@@ -148,17 +155,26 @@ const mostrarFacturar = computed(
     pedido.value &&
     pedido.value.cliente &&
     pedido.value.estado === 'activo' &&
-    !pedido.value.factura,
+    facturasPedido.value.length === 0,
 );
 const facturando = ref(false);
 const errorFacturar = ref('');
+// Sociedad con la que se factura: arranca con la del pedido y administración puede cambiarla según lo que llegó.
+const sociedadFacturar = ref('general');
+watch(
+  () => pedido.value?.sociedadId,
+  (id) => {
+    sociedadFacturar.value = id || 'general';
+  },
+  { immediate: true },
+);
 
 async function facturar() {
   errorFacturar.value = '';
   facturando.value = true;
   try {
-    const factura = await api.post(`/pedidos/${props.id}/facturar`);
-    avisarEmision(factura);
+    const facturas = await api.post(`/pedidos/${props.id}/facturar`, { sociedadId: sociedadFacturar.value });
+    for (const factura of facturas) avisarEmision(factura);
     await cargarPedido();
   } catch (err) {
     errorFacturar.value = err instanceof ApiError ? err.message : 'No se pudo facturar el pedido.';
@@ -173,13 +189,14 @@ async function facturar() {
 // (ver PedidoEdicion en el backend) — nunca se pierde el rastro de qué
 // cambió ni quién lo cambió.
 const puedeEditar = computed(
-  () => puedeGestionar && pedido.value && pedido.value.estado === 'activo' && !pedido.value.factura,
+  () => puedeGestionar && pedido.value && pedido.value.estado === 'activo' && facturasPedido.value.length === 0,
 );
 const mostrarEdicion = ref(false);
 const lineasEdicion = ref([]);
 const motivoEdicion = ref('');
 const metodoEntregaEdicion = ref('');
 const empresaEncomiendaEdicion = ref('');
+const sociedadEdicion = ref('general');
 const guardandoEdicion = ref(false);
 const errorEdicion = ref('');
 const ediciones = ref([]);
@@ -196,6 +213,7 @@ function abrirEdicion() {
   motivoEdicion.value = '';
   metodoEntregaEdicion.value = pedido.value.metodoEntrega ?? '';
   empresaEncomiendaEdicion.value = pedido.value.empresaEncomienda ?? '';
+  sociedadEdicion.value = pedido.value.sociedadId || 'general';
   errorEdicion.value = '';
   productoTextoEdicion.value = '';
   productosEncontradosEdicion.value = [];
@@ -269,6 +287,7 @@ async function guardarEdicion() {
         descuentoPorcentaje: Number(l.descuentoPorcentaje) || 0,
         precioPorPar: Number(l.precioPorPar),
       })),
+      sociedadId: sociedadEdicion.value,
       motivo: motivoEdicion.value.trim() || undefined,
       metodoEntrega: metodoEntregaEdicion.value || undefined,
       empresaEncomienda: metodoEntregaEdicion.value === 'encomienda' ? empresaEncomiendaEdicion.value.trim() : undefined,
@@ -491,6 +510,7 @@ function imprimir() {
       <!-- Editar líneas: corrige cantidades o quita/agrega productos, con motivo y bitácora -->
       <div v-if="mostrarEdicion" class="mb-4 rounded-xl border border-blue-200 bg-blue-50 p-4 print:hidden">
         <p class="mb-3 text-base font-semibold text-blue-900">Editar pedido</p>
+        <div class="mb-3"><SelectorSociedad v-model="sociedadEdicion" compacto /></div>
 
         <ul class="mb-3 flex flex-col gap-2">
           <li
@@ -596,6 +616,10 @@ function imprimir() {
         </div>
       </div>
 
+      <p v-if="variasSociedades && pedido.sociedadId" class="mb-3 text-base text-slate-600">
+        Factura con: <strong class="text-slate-900">{{ nombreSociedad(pedido.sociedadId) }}</strong>
+      </p>
+
       <div class="mb-4 -mx-4 overflow-x-auto px-4">
         <table class="w-full min-w-[520px] text-left text-base">
           <thead>
@@ -629,7 +653,7 @@ function imprimir() {
           <span class="font-medium">{{ formatearColones(pedido.subtotal) }}</span>
         </div>
         <div class="flex justify-between">
-          <span class="text-slate-600">IVA ({{ pedido.ivaPorcentaje }}%)</span>
+          <span class="text-slate-600">IVA<template v-if="Number.isInteger(Number(pedido.ivaPorcentaje))"> ({{ Number(pedido.ivaPorcentaje) }}%)</template></span>
           <span class="font-medium">{{ formatearColones(pedido.ivaMonto) }}</span>
         </div>
         <div class="flex justify-between border-t border-slate-200 pt-2 text-xl">
@@ -639,18 +663,21 @@ function imprimir() {
       </div>
 
       <!-- Factura: ya emitida, o botón para generarla (solo administración) -->
-      <div v-if="pedido.factura" class="mt-6 border-t border-slate-200 pt-4">
-        <p class="label">Factura</p>
-        <p class="text-base font-semibold text-slate-900">Consecutivo: {{ pedido.factura.consecutivo }}</p>
-        <p class="break-all text-sm text-slate-500">Clave numérica: {{ pedido.factura.claveNumerica }}</p>
-        <p class="mt-2 flex flex-wrap items-center gap-2 print:hidden">
-          <span class="text-sm text-slate-600">Estado de emisión:</span>
-          <EstadoEmision :estado="pedido.factura.estado" :mensaje="pedido.factura.mensajeHacienda" />
-        </p>
-        <p class="mt-1 text-sm text-slate-500 print:hidden">
-          {{ estadoEmision(pedido.factura.estado).ayuda }}
-          <template v-if="pedido.factura.mensajeHacienda && pedido.factura.estado !== 'aceptada'"> {{ pedido.factura.mensajeHacienda }}</template>
-        </p>
+      <div v-if="facturasPedido.length > 0" class="mt-6 border-t border-slate-200 pt-4">
+        <p class="label">{{ facturasPedido.length > 1 ? 'Facturas (una por sociedad)' : 'Factura' }}</p>
+        <div v-for="factura in facturasPedido" :key="factura.id" class="mb-3">
+          <p v-if="facturasPedido.length > 1 || variasSociedades" class="text-sm font-semibold text-teal-700">{{ nombreSociedad(factura.sociedadId) }}</p>
+          <p class="text-base font-semibold text-slate-900">Consecutivo: {{ factura.consecutivo }}</p>
+          <p class="break-all text-sm text-slate-500">Clave numérica: {{ factura.claveNumerica }}</p>
+          <p class="mt-2 flex flex-wrap items-center gap-2 print:hidden">
+            <span class="text-sm text-slate-600">Estado de emisión:</span>
+            <EstadoEmision :estado="factura.estado" :mensaje="factura.mensajeHacienda" />
+          </p>
+          <p class="mt-1 text-sm text-slate-500 print:hidden">
+            {{ estadoEmision(factura.estado).ayuda }}
+            <template v-if="factura.mensajeHacienda && factura.estado !== 'aceptada'"> {{ factura.mensajeHacienda }}</template>
+          </p>
+        </div>
       </div>
 
       <div v-else-if="mostrarFacturar" class="mt-6 border-t border-slate-200 pt-4 print:hidden">
@@ -659,6 +686,7 @@ function imprimir() {
           numérica oficiales y los envía a Hacienda; la factura solo queda «Emitida» cuando Hacienda la acepta.
         </p>
         <p v-if="errorFacturar" class="mb-2 text-sm font-medium text-red-600">{{ errorFacturar }}</p>
+        <div class="mb-3"><SelectorSociedad v-model="sociedadFacturar" etiqueta="Facturar con" :deshabilitado="facturando" /></div>
         <button type="button" class="btn-primary" :disabled="facturando" @click="facturar">
           <Receipt class="size-5" />
           {{ facturando ? 'Facturando…' : 'Facturar' }}

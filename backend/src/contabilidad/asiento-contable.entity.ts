@@ -27,6 +27,11 @@ export class AsientoContable {
   @Column({ type: 'uuid', name: 'origen_id', nullable: true })
   origenId: string | null;
 
+  // Sociedad de la fábrica a cuya contabilidad pertenece el asiento ('general' = Conejo Dorado, 'jojo-socks').
+  // Los asientos de antes y los de las tiendas son de Conejo Dorado (valor por defecto).
+  @Column({ type: 'varchar', length: 20, name: 'sociedad_id', default: 'general' })
+  sociedadId: string;
+
   @OneToMany(() => LineaAsiento, (linea) => linea.asiento, { cascade: true })
   lineas: Relation<LineaAsiento>[];
 

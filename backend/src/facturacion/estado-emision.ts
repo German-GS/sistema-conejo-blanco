@@ -8,6 +8,7 @@ export const ETIQUETA_EMISION: Record<EstadoFactura, string> = {
   [EstadoFactura.ENVIADA]: 'En proceso',
   [EstadoFactura.ACEPTADA]: 'Emitida',
   [EstadoFactura.RECHAZADA]: 'Rechazada',
+  [EstadoFactura.NO_APLICA]: 'Sin emisión electrónica',
 };
 
 export const etiquetaEmision = (estado: string): string => ETIQUETA_EMISION[estado as EstadoFactura] ?? estado;

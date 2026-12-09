@@ -7,4 +7,7 @@ export enum EstadoFactura {
   ENVIADA = 'enviada',
   ACEPTADA = 'aceptada',
   RECHAZADA = 'rechazada',
+  // La sociedad que la emite (Jojo Socks, régimen simplificado) no emite factura electrónica: la factura es un
+  // documento interno y nunca se envía a Hacienda.
+  NO_APLICA = 'no_aplica',
 }

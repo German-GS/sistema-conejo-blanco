@@ -181,7 +181,7 @@ async function cargarPedidosPorAlistar() {
   cargandoPedidos.value = true;
   try {
     const pedidos = await api.get('/pedidos');
-    pedidosPorAlistar.value = pedidos.filter((p) => p.estado === 'activo' && !p.factura).slice(0, 8);
+    pedidosPorAlistar.value = pedidos.filter((p) => p.estado === 'activo' && !p.facturas?.length).slice(0, 8);
   } catch {
     // Informativo — no bloquea el resto del dashboard.
   } finally {
