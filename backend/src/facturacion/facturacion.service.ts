@@ -749,6 +749,28 @@ export class FacturacionService {
     return [...porDia].sort(([a], [b]) => a.localeCompare(b)).map(([fecha, monto]) => ({ fecha, monto: redondear(monto) }));
   }
 
+  // Ventas facturadas por vendedor entre dos fechas (sin anuladas, subtotal sin IVA): el vendedor del pedido o el de la factura a mano.
+  async ventasPorVendedor(desde: string, hasta: string): Promise<Array<{ vendedorId: string | null; vendedor: string; facturas: number; monto: number }>> {
+    const facturas = await this.facturaRepo.find({ where: { fecha: Between(desde, hasta) }, relations: { pedido: { vendedor: true } } });
+    const por = new Map<string, { vendedorId: string | null; vendedor: string; facturas: number; monto: number }>();
+    for (const f of facturas) {
+      if (datosCobro(f).anulada) continue;
+      const v = f.pedido?.vendedor;
+      const id = v?.id ?? f.vendedorId ?? null;
+      const fila = por.get(id ?? '') ?? { vendedorId: id, vendedor: v?.nombre ?? (id ? 'Vendedor' : 'Sin vendedor'), facturas: 0, monto: 0 };
+      fila.facturas += 1;
+      fila.monto += Number(f.subtotal);
+      por.set(id ?? '', fila);
+    }
+    // Facturas a mano: el nombre del vendedor no viene en la relación del pedido.
+    const sinNombre = [...por.values()].filter((x) => x.vendedorId && x.vendedor === 'Vendedor');
+    if (sinNombre.length) {
+      const us: Array<{ id: string; nombre: string }> = await this.dataSource.query(`SELECT id, nombre FROM usuarios WHERE id = ANY($1::uuid[])`, [sinNombre.map((x) => x.vendedorId)]);
+      for (const x of sinNombre) x.vendedor = us.find((u) => u.id === x.vendedorId)?.nombre ?? x.vendedor;
+    }
+    return [...por.values()].map((x) => ({ ...x, monto: redondear(x.monto) })).sort((a, b) => b.monto - a.monto);
+  }
+
   async resumenMensual(meses: number): Promise<ResumenMensual[]> {
     const facturas = await this.facturaRepo.find({ relations: { pedido: true } });
     const validas = facturas.filter((f) => !datosCobro(f).anulada);

@@ -9,6 +9,8 @@ import VentasEmpresa from './inicio/VentasEmpresa.vue';
 import VentasTiendas from './inicio/VentasTiendas.vue';
 import AlertasUbicaciones from './inicio/AlertasUbicaciones.vue';
 import CuentasPorCobrar from './inicio/CuentasPorCobrar.vue';
+import VentasVendedores from './inicio/VentasVendedores.vue';
+import MargenTiendas from './inicio/MargenTiendas.vue';
 
 const auth = useAuthStore();
 const resumen = ref({ pedidos: 0, clientes: 0, productos: 0, personal: 0 });
@@ -157,6 +159,10 @@ onMounted(() => {
 
     <VentasEmpresa v-if="puedeVerFacturas || puedeVerTiendas" />
     <VentasTiendas v-if="puedeVerTiendas" />
+    <div v-if="puedeVerFacturas || puedeVerTiendas" class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <VentasVendedores v-if="puedeVerFacturas" />
+      <MargenTiendas v-if="puedeVerTiendas" />
+    </div>
     <AlertasUbicaciones v-if="puedeVerAlertas" />
     <CuentasPorCobrar v-if="puedeVerFacturas" />
 
