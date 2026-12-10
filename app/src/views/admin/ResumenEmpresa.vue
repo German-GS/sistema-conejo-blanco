@@ -1,11 +1,14 @@
 <script setup>
 import Cargando from '../../components/Cargando.vue';
 import { computed, onMounted, ref } from 'vue';
-import { Users, Package, UserCog, ClipboardList, LayoutGrid, TrendingUp, AlertTriangle, PackageSearch } from '@lucide/vue';
+import { Users, Package, UserCog, ClipboardList, LayoutGrid, PackageSearch } from '@lucide/vue';
 import { api, ApiError } from '../../lib/api.js';
 import { useAuthStore } from '../../stores/auth.js';
 import { formatearColones, formatearFecha } from '../../lib/format.js';
-import AlertasInventario from './pos/AlertasInventario.vue';
+import VentasEmpresa from './inicio/VentasEmpresa.vue';
+import VentasTiendas from './inicio/VentasTiendas.vue';
+import AlertasUbicaciones from './inicio/AlertasUbicaciones.vue';
+import CuentasPorCobrar from './inicio/CuentasPorCobrar.vue';
 
 const auth = useAuthStore();
 const resumen = ref({ pedidos: 0, clientes: 0, productos: 0, personal: 0 });
@@ -80,7 +83,6 @@ onMounted(async () => {
 });
 
 // --- Gráfico: ventas de los últimos 6 meses (contado vs crédito) --------
-const puedeVerFacturas = auth.tienePermiso('facturacion.gestionar');
 const pedidosTienda = ref(null);
 const puedeVerPedidosTienda = auth.tienePermiso('pos.ver') && auth.moduloActivo('pos');
 onMounted(async () => {
@@ -92,81 +94,9 @@ onMounted(async () => {
   }
 });
 const irAPedidosTienda = () => sessionStorage.setItem('cb-pedidos-pestana', 'tiendas');
-const irAAlertas = () => sessionStorage.setItem('cb-tienda-pestana', 'alertas');
+const puedeVerFacturas = auth.tienePermiso('facturacion.gestionar');
 const puedeVerAlertas = auth.tienePermiso('inventario.ver') && auth.moduloActivo('inventario');
-const resumenVentas = ref([]);
-const cargandoVentas = ref(true);
-
-const CHART_W = 560;
-const CHART_H = 180;
-const CHART_PAD_BOTTOM = 22;
-
-const barras = computed(() => {
-  const meses = resumenVentas.value;
-  if (meses.length === 0) return [];
-  const gap = 14;
-  const ancho = (CHART_W - gap * (meses.length + 1)) / meses.length;
-  const maxTotal = Math.max(1, ...meses.map((m) => m.total));
-  const alturaDisponible = CHART_H - CHART_PAD_BOTTOM;
-
-  return meses.map((m, i) => {
-    const x = gap + i * (ancho + gap);
-    const alturaContado = (m.contado / maxTotal) * alturaDisponible;
-    const alturaCredito = (m.credito / maxTotal) * alturaDisponible;
-    const separador = alturaContado > 0 && alturaCredito > 0 ? 2 : 0;
-    const base = CHART_H - CHART_PAD_BOTTOM;
-    return {
-      ...m,
-      x,
-      ancho,
-      yContado: base - alturaContado,
-      alturaContado,
-      yCredito: base - alturaContado - separador - alturaCredito,
-      alturaCredito,
-      yEtiqueta: base + 14,
-    };
-  });
-});
-
-async function cargarResumenVentas() {
-  cargandoVentas.value = true;
-  try {
-    resumenVentas.value = await api.get('/facturas/resumen-mensual?meses=6');
-  } catch {
-    // El gráfico es informativo — si falla, el resto del dashboard igual carga.
-  } finally {
-    cargandoVentas.value = false;
-  }
-}
-
-// --- Facturas próximas a vencer (15 días), sin filtros — la vista con
-// filtros completos vive en Ingresos > Facturas. ---------------------
-const facturasUrgentes = ref([]);
-const cargandoFacturasUrgentes = ref(true);
-
-async function cargarFacturasUrgentes() {
-  cargandoFacturasUrgentes.value = true;
-  try {
-    const pendientes = await api.get('/facturas?estado=pendiente');
-    facturasUrgentes.value = pendientes.filter((f) => f.diasParaVencer != null && f.diasParaVencer <= 15).slice(0, 8);
-  } catch {
-    // Informativo — no bloquea el resto del dashboard.
-  } finally {
-    cargandoFacturasUrgentes.value = false;
-  }
-}
-
-function claseVencimiento(diasParaVencer) {
-  if (diasParaVencer < 0) return 'text-red-600';
-  if (diasParaVencer <= 7) return 'text-amber-600';
-  return 'text-slate-600';
-}
-
-function textoVencimiento(diasParaVencer) {
-  if (diasParaVencer < 0) return `Vencida hace ${Math.abs(diasParaVencer)} día${Math.abs(diasParaVencer) === 1 ? '' : 's'}`;
-  if (diasParaVencer === 0) return 'Vence hoy';
-  return `Vence en ${diasParaVencer} día${diasParaVencer === 1 ? '' : 's'}`;
-}
+const puedeVerTiendas = auth.tienePermiso('pos.ver') && auth.moduloActivo('pos');
 
 // --- Pedidos pendientes de alistar ---------------------------------------
 // No existe (todavía) un estado digital de "alistado" — bodega marca la
@@ -190,13 +120,7 @@ async function cargarPedidosPorAlistar() {
 }
 
 onMounted(() => {
-  if (puedeVerFacturas) {
-    cargarResumenVentas();
-    cargarFacturasUrgentes();
-  }
-  if (puedeVerPedidos) {
-    cargarPedidosPorAlistar();
-  }
+  if (puedeVerPedidos) cargarPedidosPorAlistar();
 });
 </script>
 
@@ -231,83 +155,12 @@ onMounted(() => {
       <span class="text-sm font-semibold text-blue-600 underline">Atender</span>
     </router-link>
 
-    <!-- Alertas de inventario bajo (bodega y tiendas) -->
-    <div v-if="puedeVerAlertas" class="card flex flex-col gap-3">
-      <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2"><AlertTriangle class="size-5 text-amber-500" /><h2 class="text-base font-bold text-slate-900">Inventario bajo</h2></div>
-        <router-link v-if="auth.tienePermiso('pos.ver')" :to="{ name: 'admin-tienda' }" class="text-sm text-blue-600 underline" @click="irAAlertas">Ver todas</router-link>
-      </div>
-      <AlertasInventario compacto />
-    </div>
+    <VentasEmpresa v-if="puedeVerFacturas || puedeVerTiendas" />
+    <VentasTiendas v-if="puedeVerTiendas" />
+    <AlertasUbicaciones v-if="puedeVerAlertas" />
+    <CuentasPorCobrar v-if="puedeVerFacturas" />
 
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
-      <!-- Ventas de los últimos 6 meses -->
-      <div v-if="puedeVerFacturas" class="card flex flex-col gap-4">
-        <div class="flex items-center gap-2">
-          <TrendingUp class="size-5 text-blue-600" />
-          <h2 class="text-base font-bold text-slate-900">Ventas — últimos 6 meses</h2>
-        </div>
-
-        <Cargando v-if="cargandoVentas" texto="Cargando…" compacto />
-        <template v-else-if="barras.length > 0">
-          <svg :viewBox="`0 0 ${CHART_W} ${CHART_H + 8}`" class="w-full" role="img" aria-label="Ventas facturadas por mes, contado y crédito">
-            <line x1="0" :y1="CHART_H - CHART_PAD_BOTTOM" :x2="CHART_W" :y2="CHART_H - CHART_PAD_BOTTOM" stroke="#e2e8f0" stroke-width="1" />
-            <g v-for="b in barras" :key="b.mes">
-              <rect v-if="b.alturaContado > 0" :x="b.x" :y="b.yContado" :width="b.ancho" :height="b.alturaContado" rx="3" fill="#2563eb">
-                <title>{{ b.etiqueta }} · Contado: {{ formatearColones(b.contado) }}</title>
-              </rect>
-              <rect v-if="b.alturaCredito > 0" :x="b.x" :y="b.yCredito" :width="b.ancho" :height="b.alturaCredito" rx="3" fill="#0d9488">
-                <title>{{ b.etiqueta }} · Crédito: {{ formatearColones(b.credito) }}</title>
-              </rect>
-              <rect
-                v-if="b.alturaContado === 0 && b.alturaCredito === 0"
-                :x="b.x"
-                :y="CHART_H - CHART_PAD_BOTTOM - 2"
-                :width="b.ancho"
-                height="2"
-                rx="1"
-                fill="#e2e8f0"
-              />
-              <text :x="b.x + b.ancho / 2" :y="b.yEtiqueta" text-anchor="middle" class="fill-slate-500" font-size="11">
-                {{ b.etiqueta }}
-              </text>
-            </g>
-          </svg>
-          <div class="flex items-center gap-4 text-sm text-slate-600">
-            <span class="flex items-center gap-1.5"><span class="size-2.5 rounded-full bg-blue-600"></span>Contado</span>
-            <span class="flex items-center gap-1.5"><span class="size-2.5 rounded-full bg-teal-600"></span>Crédito</span>
-          </div>
-        </template>
-        <p v-else class="text-sm text-slate-500">Todavía no hay ventas facturadas.</p>
-      </div>
-
-      <!-- Facturas próximas a vencer (15 días, sin filtros) -->
-      <div v-if="puedeVerFacturas" class="card flex flex-col gap-4">
-        <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <AlertTriangle class="size-5 text-amber-600" />
-            <h2 class="text-base font-bold text-slate-900">Facturas próximas a vencer</h2>
-          </div>
-          <router-link :to="{ name: 'admin-facturas' }" class="text-sm font-semibold text-blue-600 underline">Ver todas</router-link>
-        </div>
-        <p class="-mt-2 text-xs text-slate-500">Pendientes que vencen dentro de 15 días (o ya vencidas).</p>
-
-        <Cargando v-if="cargandoFacturasUrgentes" texto="Cargando…" compacto />
-        <p v-else-if="facturasUrgentes.length === 0" class="text-sm text-slate-500">Ninguna factura pendiente vence pronto.</p>
-        <ul v-else class="flex flex-col gap-2">
-          <li v-for="f in facturasUrgentes" :key="f.id" class="flex items-center justify-between gap-3 rounded-xl border border-slate-200 p-3">
-            <div>
-              <p class="text-sm font-semibold text-slate-900">{{ f.cliente.nombre }}</p>
-              <p class="text-sm text-slate-500">Orden #{{ f.numeroOrden }} · Facturada {{ formatearFecha(f.fecha) }}</p>
-            </div>
-            <div class="text-right">
-              <p class="text-sm font-bold" :class="claseVencimiento(f.diasParaVencer)">{{ textoVencimiento(f.diasParaVencer) }}</p>
-              <p class="text-sm text-slate-500">{{ formatearColones(f.saldo) }}</p>
-            </div>
-          </li>
-        </ul>
-      </div>
-
       <!-- Pedidos pendientes de alistar -->
       <div v-if="puedeVerPedidos" class="card flex flex-col gap-4 lg:col-span-2">
         <div class="flex items-center justify-between gap-2">

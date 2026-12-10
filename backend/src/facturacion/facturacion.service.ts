@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { ILike, DataSource, Repository } from 'typeorm';
+import { Between, ILike, DataSource, Repository } from 'typeorm';
 import ExcelJS from 'exceljs';
 import { Factura } from './factura.entity.js';
 import { NotaCredito } from './nota-credito.entity.js';
@@ -738,6 +738,17 @@ export class FacturacionService {
   // Ventas facturadas por mes (últimos `meses`, incluye el actual),
   // separadas por tipo de pago — para el gráfico de rendimiento del
   // dashboard. Las facturas de pedidos anulados no cuentan como venta.
+  // Ventas facturadas por día (sin anuladas), entre dos fechas AAAA-MM-DD: base de los gráficos configurables del inicio.
+  async serieDiaria(desde: string, hasta: string): Promise<Array<{ fecha: string; monto: number }>> {
+    const facturas = await this.facturaRepo.find({ where: { fecha: Between(desde, hasta) }, relations: { pedido: true } });
+    const porDia = new Map<string, number>();
+    for (const f of facturas) {
+      if (datosCobro(f).anulada) continue;
+      porDia.set(f.fecha, (porDia.get(f.fecha) ?? 0) + Number(f.total));
+    }
+    return [...porDia].sort(([a], [b]) => a.localeCompare(b)).map(([fecha, monto]) => ({ fecha, monto: redondear(monto) }));
+  }
+
   async resumenMensual(meses: number): Promise<ResumenMensual[]> {
     const facturas = await this.facturaRepo.find({ relations: { pedido: true } });
     const validas = facturas.filter((f) => !datosCobro(f).anulada);

@@ -840,6 +840,20 @@ export class PosService {
   }
 
   // Resumen por tienda para la oficina: ventas, costo, utilidad bruta y rebajas. Solo lo que se vendió en caja (no incluye gastos de la tienda).
+  // Ventas vigentes (sin pruebas) por tienda y por día: alimenta los gráficos del inicio. Una serie por tienda activa, aunque no haya vendido.
+  async serieDiariaTiendas(desde: string, hasta: string) {
+    const tiendas: Array<{ id: string; nombre: string }> = await this.dataSource.query(`SELECT id, nombre FROM ubicaciones WHERE tipo = 'tienda' AND activa ORDER BY nombre`);
+    const filas: Array<{ ubicacionId: string; fecha: string; monto: number }> = await this.dataSource.query(
+      `SELECT v.ubicacion_id AS "ubicacionId", to_char(v.fecha AT TIME ZONE '${ZONA}', 'YYYY-MM-DD') AS fecha, SUM(v.total)::float8 AS monto
+       FROM pos_ventas v
+       WHERE v.estado = 'vigente' AND NOT v.es_prueba
+         AND to_char(v.fecha AT TIME ZONE '${ZONA}', 'YYYY-MM-DD') BETWEEN $1 AND $2
+       GROUP BY 1, 2 ORDER BY 2`,
+      [desde, hasta],
+    );
+    return tiendas.map((t) => ({ ubicacionId: t.id, nombre: t.nombre, serie: filas.filter((f) => f.ubicacionId === t.id).map((f) => ({ fecha: f.fecha, monto: redondear(Number(f.monto)) })) }));
+  }
+
   async resumenTiendas(f: { desde?: string; hasta?: string }) {
     const [desde, hasta] = this.rango(f);
     const filas: Array<Record<string, unknown>> = await this.dataSource.query(

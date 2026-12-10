@@ -19,6 +19,7 @@ import { CorregirEntradaFacturaDto } from './dto/corregir-entrada.dto.js';
 import { AnalisisTiendaService } from './analisis-tienda.service.js';
 import { VigilanciaTiendaService } from './vigilancia-tienda.service.js';
 import { ImpresionTiendaService } from './impresion-tienda.service.js';
+import { rangoValido } from '../common/utils/rango-fechas.util.js';
 import { UnidadesVentaService } from './unidades-venta.service.js';
 import { ProductosTiendaService } from './productos-tienda.service.js';
 import { AjustesTiendaService } from './ajustes-tienda.service.js';
@@ -216,6 +217,13 @@ export class PosController {
   @RequirePermissions(Permiso.POS_VER)
   rebajas(@Query() q: Record<string, string>) {
     return this.pos.rebajas({ desde: q.desde, hasta: q.hasta, ubicacionId: q.ubicacionId, soloAlerta: q.soloAlerta === '1' });
+  }
+
+  @Get('serie-diaria')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions(Permiso.POS_VER)
+  serieDiaria(@Query('desde') desde: string, @Query('hasta') hasta: string) {
+    return this.pos.serieDiariaTiendas(...rangoValido(desde, hasta));
   }
 
   @Get('resumen-tiendas')

@@ -1,3 +1,4 @@
+import { rangoValido } from '../common/utils/rango-fechas.util.js';
 import { Modulo } from '../auth/decorators/modulo.decorator.js';
 import { Body, Controller, Get, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
@@ -60,6 +61,12 @@ export class FacturasController {
   @Get('estado-emision')
   estadoEmision() {
     return this.facturacionService.resumenEmision();
+  }
+
+  // Ventas facturadas por día entre dos fechas (máximo 400 días): alimenta los gráficos configurables del inicio.
+  @Get('serie-diaria')
+  serieDiaria(@Query('desde') desde: string, @Query('hasta') hasta: string) {
+    return this.facturacionService.serieDiaria(...rangoValido(desde, hasta));
   }
 
   // Ventas facturadas por mes (últimos `meses`, contado vs crédito) —
