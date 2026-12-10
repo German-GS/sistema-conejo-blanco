@@ -771,6 +771,23 @@ export class FacturacionService {
     return [...por.values()].map((x) => ({ ...x, monto: redondear(x.monto) })).sort((a, b) => b.monto - a.monto);
   }
 
+  // Productos más vendidos de la fábrica entre dos fechas (facturas no anuladas, sin IVA), por monto.
+  async productosMasVendidos(desde: string, hasta: string, limite = 10): Promise<Array<{ producto: string; cantidad: number; monto: number }>> {
+    const facturas = await this.facturaRepo.find({ where: { fecha: Between(desde, hasta) }, relations: { pedido: true, lineas: true } });
+    const por = new Map<string, { producto: string; cantidad: number; monto: number }>();
+    for (const f of facturas) {
+      if (datosCobro(f).anulada) continue;
+      for (const l of f.lineas ?? []) {
+        const clave = l.varianteId ?? l.descripcion;
+        const fila = por.get(clave) ?? { producto: l.descripcion, cantidad: 0, monto: 0 };
+        fila.cantidad += Number(l.cantidad);
+        fila.monto += Number(l.subtotal);
+        por.set(clave, fila);
+      }
+    }
+    return [...por.values()].map((x) => ({ ...x, monto: redondear(x.monto) })).sort((a, b) => b.monto - a.monto).slice(0, limite);
+  }
+
   async resumenMensual(meses: number): Promise<ResumenMensual[]> {
     const facturas = await this.facturaRepo.find({ relations: { pedido: true } });
     const validas = facturas.filter((f) => !datosCobro(f).anulada);

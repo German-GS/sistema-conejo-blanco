@@ -69,6 +69,11 @@ export class FacturasController {
     return this.facturacionService.serieDiaria(...rangoValido(desde, hasta));
   }
 
+  @Get('productos-mas-vendidos')
+  productosMasVendidos(@Query('desde') desde: string, @Query('hasta') hasta: string) {
+    return this.facturacionService.productosMasVendidos(...rangoValido(desde, hasta));
+  }
+
   @Get('ventas-vendedor')
   ventasPorVendedor(@Query('desde') desde: string, @Query('hasta') hasta: string) {
     return this.facturacionService.ventasPorVendedor(...rangoValido(desde, hasta));
