@@ -90,7 +90,7 @@ export class FacturaManualService {
   ) {}
 
   async crear(dto: CrearFacturaManualDto, usuarioId: string): Promise<Factura> {
-    const cliente = await this.clientesService.buscarPorIdOFallar(dto.clienteId);
+    const cliente = await this.clientesService.buscarDeFabricaOFallar(dto.clienteId);
     // La factura a mano también es de una sociedad (Conejo Dorado / Jojo Socks): de ahí salen el consecutivo, la
     // cédula del emisor, el encabezado, el IVA y la sociedad de sus asientos.
     const sociedadId = sociedadValida(dto.sociedadId);

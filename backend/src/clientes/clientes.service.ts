@@ -29,8 +29,9 @@ export class ClientesService {
     await this.clienteRepo.delete({ id });
   }
 
-  listar(): Promise<Cliente[]> {
-    return this.clienteRepo.find({ order: { nombre: 'ASC' } });
+  // `origen`: null = todos (administración); 'tienda' = lo que ven las tiendas; 'fabrica' = lo que ve la fábrica.
+  listar(origen: 'fabrica' | 'tienda' | null = null): Promise<Cliente[]> {
+    return this.clienteRepo.find({ where: origen ? { origen } : {}, order: { nombre: 'ASC' } });
   }
 
   // Búsqueda para el autocompletar del vendedor al armar un pedido, y
@@ -38,7 +39,7 @@ export class ClientesService {
   // cédula, teléfono, correo O dirección, solo clientes activos. Varias
   // palabras (ej. "Heredia Esperanza") exigen que CADA palabra aparezca
   // en algún campo, no necesariamente todas en el mismo.
-  buscar(texto: string): Promise<Cliente[]> {
+  buscar(texto: string, origen: 'fabrica' | 'tienda' | null = null): Promise<Cliente[]> {
     const palabras = texto
       .trim()
       .split(/\s+/)
@@ -46,6 +47,7 @@ export class ClientesService {
       .slice(0, 6); // tope defensivo, nadie busca con más de 6 palabras
 
     let qb = this.clienteRepo.createQueryBuilder('cliente').where('cliente.activo = true');
+    if (origen) qb = qb.andWhere('cliente.origen = :origen', { origen });
     palabras.forEach((palabra, i) => {
       const parametro = `palabra${i}`;
       qb = qb.andWhere(
@@ -55,6 +57,13 @@ export class ClientesService {
     });
 
     return qb.orderBy('cliente.nombre', 'ASC').take(20).getMany();
+  }
+
+  // Los clientes de tienda (solo precio 3 en la caja) no sirven para pedidos, facturas ni pagos de la fábrica.
+  async buscarDeFabricaOFallar(id: string): Promise<Cliente> {
+    const c = await this.buscarPorIdOFallar(id);
+    if (c.origen === 'tienda') throw new NotFoundException('El cliente no existe.');
+    return c;
   }
 
   async buscarPorIdOFallar(id: string): Promise<Cliente> {
@@ -68,6 +77,7 @@ export class ClientesService {
   crear(dto: CrearClienteDto): Promise<Cliente> {
     const cliente = this.clienteRepo.create({
       ...dto,
+      origen: dto.origen ?? 'fabrica',
       descuentoPorcentaje: dto.descuentoPorcentaje !== undefined ? dto.descuentoPorcentaje.toFixed(2) : null,
     });
     return this.clienteRepo.save(cliente);

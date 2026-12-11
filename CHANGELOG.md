@@ -7,6 +7,11 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.65.0 — 11 dic 2026 — Clientes de tienda y clientes de fábrica separados
+- **Dos tipos de cliente:** «Tienda» (solo sirve para aplicar el precio 3 en la caja; se comparte entre todas las tiendas) y «Fábrica» (lleva cédula jurídica y datos de factura electrónica; solo lo ve la fábrica). Los 8 clientes que ya existían quedan como «Tienda».
+- **Quién ve qué:** el encargado de tienda y la caja ven solo clientes de tienda; el vendedor ve solo los de fábrica; administración y gerencia ven ambos, con etiqueta y filtro. Pedidos, facturas manuales y pagos rechazan clientes de tienda.
+- **Panel de tiendas → Clientes:** pestaña nueva con la lista mezclada, para crear y editar. Los clientes registrados desde la caja quedan como «Tienda».
+
 ## 1.64.0 — 11 dic 2026 — Códigos de producto por dueño y descuentos fijos por cliente
 - **Código de producto único por dueño:** el mismo código puede existir como producto de bodega/fábrica y como producto propio de una tienda (o de otra tienda), cada uno con su stock y sus precios. Antes el código era único en toda la base y eso impedía cargar el inventario de la fábrica con los códigos que ya usan las tiendas. Los productos de bodega siguen siendo únicos entre sí y los de cada tienda, únicos dentro de la tienda.
 - **Productos nuevos de una tienda:** al crear uno desde la caja, el aviso de «código repetido» ahora revisa solo los productos de esa tienda. Las letras reservadas de la fábrica siguen bloqueadas.

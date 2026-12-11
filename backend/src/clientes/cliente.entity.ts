@@ -54,6 +54,13 @@ export class Cliente {
   @Column({ type: 'boolean', name: 'es_mayorista', default: false })
   esMayorista: boolean;
 
+  // De dónde viene el cliente: 'fabrica' = cliente de la fábrica (factura electrónica, pedidos); 'tienda' = cliente de una tienda,
+  // que solo sirve para aplicar el precio 3 en la caja. Se ven mezclados en una sola lista; esta marca los distingue.
+  // El valor por defecto de la base es 'tienda' a propósito: al crearse la columna (1.65.0) los clientes que ya existían son todos de
+  // tienda (se crearon desde la caja). El alta normal (ClientesService.crear) siempre manda el origen y por omisión usa 'fabrica'.
+  @Column({ type: 'varchar', length: 10, default: 'tienda' })
+  origen: 'fabrica' | 'tienda';
+
   // Descuento por defecto para este cliente (0-100), a criterio de
   // administración — ej. un cliente que compra mucho siempre recibe 10%.
   // Nulo = sin descuento asignado. Se aplica como sugerencia al armar el

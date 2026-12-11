@@ -134,6 +134,7 @@ export class PosService {
       cedula,
       telefono: dto.telefono.trim(),
       email: dto.email.trim(),
+      origen: 'tienda',
     });
     if (dto.esMayorista) await this.dataSource.query('UPDATE clientes SET es_mayorista = true WHERE id = $1', [c.id]);
     return { id: c.id, nombre: c.nombre, cedula: c.cedula, esMayorista: Boolean(dto.esMayorista) };
@@ -271,7 +272,7 @@ export class PosService {
       ),
       this.dataSource.query('SELECT COALESCE(MAX(numero), 0)::int AS n FROM pos_ventas WHERE ubicacion_id = $1', [ubicacionId]),
       // Clientes activos para elegir en la caja (sin correo ni teléfono: la caja solo necesita nombre y cédula).
-      this.dataSource.query('SELECT id, nombre, cedula, es_mayorista AS "esMayorista" FROM clientes WHERE activo ORDER BY nombre'),
+      this.dataSource.query('SELECT id, nombre, cedula, es_mayorista AS "esMayorista" FROM clientes WHERE activo AND origen = \'tienda\' ORDER BY nombre'),
       this.obtenerConfig(),
       this.dataSource.query('SELECT COALESCE(MAX(numero), 0)::int AS n FROM pos_ordenes WHERE ubicacion_id = $1', [ubicacionId]),
       this.ordenes.recientes(ubicacionId),
@@ -487,7 +488,7 @@ export class PosService {
     // Costo de la tienda (promedio de lo recibido a costo especial); sin dato, el costo del producto.
     const costosTienda = new Map((await manager.find(StockUbicacion, { where: { ubicacionId: tienda.id, varianteId: In(v.lineas.map((l) => l.varianteId)) } })).map((s) => [s.varianteId, s.costoPromedio]));
     // Cliente del tiquete (mayorista o no). Si el cliente ya no existe, la venta queda sin cliente.
-    const cliente = v.clienteId ? await manager.findOne(Cliente, { where: { id: v.clienteId } }) : null;
+    const cliente = v.clienteId ? await manager.findOne(Cliente, { where: { id: v.clienteId, origen: 'tienda' } }) : null;
     const clienteMayorista = Boolean(cliente?.esMayorista);
     // La promoción cuenta los pares de un mismo código (todos los colores juntos).
     const paresPorCodigo = new Map<string, number>();

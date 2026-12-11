@@ -1,4 +1,4 @@
-import { IsBoolean, IsEmail, IsEnum, IsNumber, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsEmail, IsEnum, IsNumber, IsOptional, IsString, Max, MaxLength, Min, MinLength, IsIn } from 'class-validator';
 import { TipoIdentificacion } from '../../common/enums/tipo-identificacion.enum.js';
 import { Provincia } from '../../common/enums/provincia.enum.js';
 
@@ -53,4 +53,9 @@ export class ActualizarClienteDto {
   @IsOptional()
   @IsBoolean()
   esMayorista?: boolean;
+
+  // 'fabrica' (factura electrónica) o 'tienda' (solo precio 3 en la caja).
+  @IsOptional()
+  @IsIn(['fabrica', 'tienda'])
+  origen?: 'fabrica' | 'tienda';
 }

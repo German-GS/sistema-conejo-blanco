@@ -125,7 +125,7 @@ export class PagosService {
     if (dto.fecha > hoyISO()) throw new BadRequestException('La fecha del pago no puede ser futura.');
 
     let cliente: Cliente | null = null;
-    if (dto.clienteId) cliente = await this.clientesService.buscarPorIdOFallar(dto.clienteId);
+    if (dto.clienteId) cliente = await this.clientesService.buscarDeFabricaOFallar(dto.clienteId);
 
     let total: number;
     if (dto.tipo === 'factura') {

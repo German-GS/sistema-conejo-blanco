@@ -45,9 +45,11 @@ function textoBuscableCliente(cliente) {
   );
 }
 
+const filtroOrigen = ref(''); // '' = todos, 'fabrica', 'tienda'
 const clientesFiltrados = computed(() => {
-  if (palabrasBusqueda.value.length === 0) return clientes.value;
-  return clientes.value.filter((cliente) => {
+  const base = filtroOrigen.value ? clientes.value.filter((c) => (c.origen ?? 'fabrica') === filtroOrigen.value) : clientes.value;
+  if (palabrasBusqueda.value.length === 0) return base;
+  return base.filter((cliente) => {
     const texto = textoBuscableCliente(cliente);
     return palabrasBusqueda.value.every((palabra) => texto.includes(palabra));
   });
@@ -66,6 +68,7 @@ const formulario = reactive({
   provincia: '',
   descuentoPorcentaje: '',
   esMayorista: false,
+  origen: 'fabrica',
 });
 
 // Nombre/cédula/teléfono/tipo de identificación/correo son obligatorios:
@@ -107,6 +110,7 @@ function abrirNuevo() {
     provincia: '',
     descuentoPorcentaje: '',
     esMayorista: false,
+    origen: 'fabrica',
   });
   formularioAbierto.value = true;
 }
@@ -124,6 +128,7 @@ function abrirEditar(cliente) {
     provincia: cliente.provincia ?? '',
     descuentoPorcentaje: cliente.descuentoPorcentaje ?? '',
     esMayorista: !!cliente.esMayorista,
+    origen: cliente.origen ?? 'fabrica',
   });
   formularioAbierto.value = true;
 }
@@ -143,6 +148,7 @@ async function guardar() {
       provincia: formulario.provincia || undefined,
       descuentoPorcentaje: formulario.descuentoPorcentaje !== '' ? Number(formulario.descuentoPorcentaje) : undefined,
       esMayorista: formulario.esMayorista,
+      origen: formulario.origen,
     };
     if (editandoId.value) {
       await api.patch(`/clientes/${editandoId.value}`, datos);
@@ -239,6 +245,13 @@ async function alternarActivo(cliente, event) {
         </p>
         <input v-model="formulario.descuentoPorcentaje" type="number" min="0" max="100" step="0.01" placeholder="Ej. 10" class="input" />
       </div>
+      <div>
+        <label class="label">Tipo de cliente</label>
+        <select v-model="formulario.origen" class="input">
+          <option value="fabrica">Cliente de la fábrica (factura electrónica y pedidos)</option>
+          <option value="tienda">Cliente de tienda (solo para aplicar el precio 3 en la caja)</option>
+        </select>
+      </div>
       <label class="flex items-start gap-2 text-sm text-slate-700">
         <input v-model="formulario.esMayorista" type="checkbox" class="mt-1 size-4" />
         <span><b>Cliente mayorista.</b> En la caja compra al precio 3 de cada producto que lo tenga marcado, a cualquier cantidad (no se le aplica la promoción de pares).</span>
@@ -270,6 +283,9 @@ async function alternarActivo(cliente, event) {
         <X class="size-4" />
       </button>
     </div>
+    <div class="flex flex-wrap gap-2">
+      <button v-for="f in [['', 'Todos'], ['fabrica', 'Fábrica'], ['tienda', 'Tienda']]" :key="f[0]" type="button" class="rounded-full border px-3 py-1 text-sm font-semibold" :class="filtroOrigen === f[0] ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'" @click="filtroOrigen = f[0]">{{ f[1] }}</button>
+    </div>
     <p v-if="textoBusqueda && !cargando" class="-mt-3 text-sm text-slate-500">
       {{ clientesFiltrados.length }} resultado{{ clientesFiltrados.length === 1 ? '' : 's' }} de {{ clientes.length }}
     </p>
@@ -285,7 +301,10 @@ async function alternarActivo(cliente, event) {
       <li v-for="cliente in clientesFiltrados" :key="cliente.id">
         <button type="button" class="card flex w-full items-center justify-between text-left" @click="abrirEditar(cliente)">
           <div>
-            <p class="text-base font-semibold text-slate-900">{{ cliente.nombre }}</p>
+            <p class="text-base font-semibold text-slate-900">
+              {{ cliente.nombre }}
+              <span class="ml-2 rounded-full px-2 py-0.5 text-xs font-semibold" :class="cliente.origen === 'tienda' ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-blue-800'">{{ cliente.origen === 'tienda' ? 'Tienda' : 'Fábrica' }}</span>
+            </p>
             <p class="text-sm text-slate-500">
               {{ cliente.cedula }} · {{ cliente.telefono }} · {{ cliente.email }}
               <span v-if="cliente.provincia"> · {{ etiquetaProvincia(cliente.provincia) }}</span>

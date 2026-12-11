@@ -115,7 +115,7 @@ export class PedidosService {
     }
     let cliente: Cliente | null = null;
     if (dto.clienteId) {
-      cliente = await this.clientesService.buscarPorIdOFallar(dto.clienteId);
+      cliente = await this.clientesService.buscarDeFabricaOFallar(dto.clienteId);
     }
 
     // El vendedor no elige ubicación — el pedido siempre sale de la
