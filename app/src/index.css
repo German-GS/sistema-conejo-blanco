@@ -244,6 +244,10 @@ html.tema-oscuro ::placeholder {
   body.imprimiendo-tiquete #app {
     display: none !important;
   }
+  /* En la caja, imprimir la pantalla por accidente (sin pasar por un botón de imprimir) deja la hoja en blanco en vez de gastar el rollo. */
+  body.pos-activo:not(.imprimiendo-tiquete) #app {
+    display: none !important;
+  }
   /* Las impresoras de rollo no imprimen hasta el borde del papel: se deja un margen generoso arriba y a los lados
      (se ajusta desde la caja: Ventas de hoy → Márgenes del tiquete) para que no se corten las letras. */
   body.imprimiendo-tiquete {

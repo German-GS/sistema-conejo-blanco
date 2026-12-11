@@ -48,6 +48,7 @@ const TIPOS = {
   linea_quitada: ['Producto quitado del tiquete', 'atencion'],
   tiquete_vaciado: ['Tiquete vaciado sin cobrar', 'atencion'],
   tiquete_reimpreso: ['Tiquete reimpreso', 'atencion'],
+  impresion_ajena: ['Impresión de la pantalla', 'atencion'],
   recepcion_aceptada: ['Mercadería aceptada', 'normal'],
   conteo_inventario: ['Conteo de inventario (aumento)', 'atencion'],
   pedido_enviado: ['Pedido de mercadería', 'normal'],

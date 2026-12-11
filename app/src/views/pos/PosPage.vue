@@ -1049,7 +1049,17 @@ async function cambiar() {
 }
 
 // ---- Teclado: F2 buscar, F12 cobrar, Esc cierra
+// Impresión que no salió de los botones de la caja (Ctrl+P, un atajo del navegador o del lector de códigos): saldría la pantalla entera
+// en el rollo. Se bloquea el atajo y, si de todos modos llega a imprimir, la hoja sale en blanco (index.css) y queda anotado en Actividad.
+function antesDeImprimir() {
+  if (document.body.classList.contains('imprimiendo-tiquete')) return;
+  void registrarActividad('impresion_ajena', 'Se mandó a imprimir la pantalla de la caja sin usar un botón de imprimir (atajo del teclado o del navegador). Salió en blanco.');
+}
 function teclas(e) {
+  if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 'p') {
+    e.preventDefault();
+    return;
+  }
   if (e.key === 'F2') {
     e.preventDefault();
     entrada.value?.focus();
@@ -1073,11 +1083,15 @@ onMounted(async () => {
     else if (pos.tienda?.id !== asignada.id) await elegirTienda(asignada);
   } else if (!pos.tienda) cargarTiendas();
   window.addEventListener('keydown', teclas);
+  window.addEventListener('beforeprint', antesDeImprimir);
+  document.body.classList.add('pos-activo');
   entrada.value?.focus();
 });
 onBeforeUnmount(() => {
   detenerPos();
   window.removeEventListener('keydown', teclas);
+  window.removeEventListener('beforeprint', antesDeImprimir);
+  document.body.classList.remove('pos-activo');
 });
 watch(
   () => [pos.tienda, pos.caja],
