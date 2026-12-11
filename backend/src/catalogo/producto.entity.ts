@@ -2,6 +2,7 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   OneToMany,
   PrimaryGeneratedColumn,
   type Relation,
@@ -11,13 +12,17 @@ import { ProductoFoto } from './producto-foto.entity.js';
 
 // Un producto base del catálogo (ej. "Media deportiva KW034"). No tiene
 // precio ni stock propios — eso vive en cada VarianteProducto (color).
+// El código es único dentro de su ubicación dueña: los de bodega/fábrica (sin dueña tienda) son únicos entre sí,
+// y cada tienda puede tener sus propios productos con los mismos códigos que la bodega u otra tienda.
+@Index('UQ_productos_codigo_bodega', ['codigo'], { unique: true, where: '"ubicacion_exclusiva_id" IS NULL' })
+@Index('UQ_productos_codigo_tienda', ['codigo', 'ubicacionExclusivaId'], { unique: true, where: '"ubicacion_exclusiva_id" IS NOT NULL' })
 @Entity({ name: 'productos' })
 export class Producto {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
   // Código corto que usa el vendedor para buscar en el pedido (ej. "KW034").
-  @Column({ type: 'varchar', unique: true, length: 30 })
+  @Column({ type: 'varchar', length: 30 })
   codigo: string;
 
   @Column({ type: 'varchar', length: 160 })

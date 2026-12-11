@@ -29,6 +29,7 @@ import { PosActividad } from './actividad-tienda/pos-actividad.entity.js';
 import { Usuario } from './usuarios/usuario.entity.js';
 import { UsuarioPermiso } from './usuarios/usuario-permiso.entity.js';
 import { Cliente } from './clientes/cliente.entity.js';
+import { ClienteDescuentoLinea } from './clientes/cliente-descuento-linea.entity.js';
 import { Producto } from './catalogo/producto.entity.js';
 import { VarianteProducto } from './catalogo/variante-producto.entity.js';
 import { ProductoEdicion } from './catalogo/producto-edicion.entity.js';
@@ -121,6 +122,7 @@ import { MarcaApp } from './planilla/marca-app.entity.js';
           Usuario,
           UsuarioPermiso,
           Cliente,
+          ClienteDescuentoLinea,
           Proveedor,
           Producto,
           VarianteProducto,

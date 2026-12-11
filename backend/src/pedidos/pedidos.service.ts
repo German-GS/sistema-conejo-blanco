@@ -138,10 +138,15 @@ export class PedidosService {
       const variante = await this.catalogoService.buscarVarianteParaVenta(lineaDto.varianteId);
       const producto = await this.catalogoService.buscarProductoPorIdOFallar(variante.productoId);
 
-      const descuentoPorcentaje = lineaDto.descuentoPorcentaje ?? 0;
+      // Si el perfil del cliente tiene descuento fijo para la línea (o general), ese manda y no se apila.
+      const descuentoFijo = await this.clientesService.descuentoFijoPara(cliente, variante.productoId);
+      if (descuentoFijo !== null && lineaDto.descuentoPorcentaje != null && lineaDto.descuentoPorcentaje !== descuentoFijo) {
+        throw new BadRequestException(`El cliente tiene fijado ${descuentoFijo}% para ${producto.codigo}. Cámbielo desde el perfil del cliente.`);
+      }
+      const descuentoPorcentaje = descuentoFijo ?? lineaDto.descuentoPorcentaje ?? 0;
       const precioConDescuento = this.validarDescuentoOFallar(
         descuentoPorcentaje,
-        topeDescuento,
+        descuentoFijo !== null ? Math.max(topeDescuento, descuentoFijo) : topeDescuento,
         variante.precioPorPar,
         variante.costo,
         producto.codigo,
@@ -366,10 +371,15 @@ export class PedidosService {
         cambios.push(`${codigoProducto} ${color}: agregada (${lineaDto.docenas.toFixed(2)} docenas)`);
       }
 
-      const descuentoPorcentaje = lineaDto.descuentoPorcentaje ?? 0;
+      // Mismo criterio que crear: el descuento fijo del perfil manda y no se apila.
+      const descuentoFijo = await this.clientesService.descuentoFijoPara(cliente, variante.productoId);
+      if (descuentoFijo !== null && lineaDto.descuentoPorcentaje != null && lineaDto.descuentoPorcentaje !== descuentoFijo) {
+        throw new BadRequestException(`El cliente tiene fijado ${descuentoFijo}% para ${codigoProducto}. Cámbielo desde el perfil del cliente.`);
+      }
+      const descuentoPorcentaje = descuentoFijo ?? lineaDto.descuentoPorcentaje ?? 0;
       const precioConDescuento = this.validarDescuentoOFallar(
         descuentoPorcentaje,
-        topeDescuento,
+        descuentoFijo !== null ? Math.max(topeDescuento, descuentoFijo) : topeDescuento,
         precioPorPar,
         variante.costo,
         codigoProducto,

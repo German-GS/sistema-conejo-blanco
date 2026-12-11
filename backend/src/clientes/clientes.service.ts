@@ -4,6 +4,7 @@ import { DataSource, Repository } from 'typeorm';
 import { Cliente } from './cliente.entity.js';
 import type { CrearClienteDto } from './dto/crear-cliente.dto.js';
 import type { ActualizarClienteDto } from './dto/actualizar-cliente.dto.js';
+import { resolverDescuentoFijo } from './descuento-fijo.util.js';
 
 @Injectable()
 export class ClientesService {
@@ -79,5 +80,53 @@ export class ClientesService {
       cliente.descuentoPorcentaje = dto.descuentoPorcentaje.toFixed(2);
     }
     return this.clienteRepo.save(cliente);
+  }
+
+  // Descuentos fijos por línea del cliente (código de producto). Se administran desde su perfil.
+  async listarDescuentosLinea(clienteId: string) {
+    await this.buscarPorIdOFallar(clienteId);
+    return this.dataSource.query(
+      `SELECT p.codigo, p.nombre, d.porcentaje
+         FROM cliente_descuentos_linea d JOIN productos p ON p.id = d.producto_id
+        WHERE d.cliente_id = $1 ORDER BY p.codigo`,
+      [clienteId],
+    );
+  }
+
+  // Reemplaza todos los descuentos por línea del cliente. Cada código debe existir y aparecer una sola vez.
+  async reemplazarDescuentosLinea(clienteId: string, items: { codigo: string; porcentaje: number }[]) {
+    await this.buscarPorIdOFallar(clienteId);
+    const codigos = items.map((i) => i.codigo.trim());
+    if (new Set(codigos).size !== codigos.length) {
+      throw new BadRequestException('Hay códigos repetidos en la lista de descuentos.');
+    }
+    const encontrados: { id: string; codigo: string }[] = codigos.length
+      ? await this.dataSource.query(`SELECT id, codigo FROM productos WHERE codigo = ANY($1)`, [codigos])
+      : [];
+    const idPorCodigo = new Map(encontrados.map((p) => [p.codigo, p.id]));
+    const faltan = codigos.filter((c) => !idPorCodigo.has(c));
+    if (faltan.length > 0) {
+      throw new BadRequestException(`Estos códigos no existen en el catálogo: ${faltan.join(', ')}.`);
+    }
+    await this.dataSource.transaction(async (manager) => {
+      await manager.query(`DELETE FROM cliente_descuentos_linea WHERE cliente_id = $1`, [clienteId]);
+      for (const item of items) {
+        await manager.query(
+          `INSERT INTO cliente_descuentos_linea (cliente_id, producto_id, porcentaje) VALUES ($1, $2, $3)`,
+          [clienteId, idPorCodigo.get(item.codigo.trim()), item.porcentaje.toFixed(2)],
+        );
+      }
+    });
+    return this.listarDescuentosLinea(clienteId);
+  }
+
+  // Descuento fijo que aplica a una línea de este cliente, o null si no tiene (ver descuento-fijo.util.ts).
+  async descuentoFijoPara(cliente: Cliente | null, productoId: string): Promise<number | null> {
+    if (!cliente) return null;
+    const [regla] = await this.dataSource.query(
+      `SELECT porcentaje FROM cliente_descuentos_linea WHERE cliente_id = $1 AND producto_id = $2`,
+      [cliente.id, productoId],
+    );
+    return resolverDescuentoFijo(cliente.descuentoPorcentaje, regla?.porcentaje ?? null);
   }
 }

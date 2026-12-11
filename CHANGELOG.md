@@ -7,6 +7,14 @@ Versionado `MAYOR.MENOR.PARCHE`:
 
 La versión se cambia en `app/package.json` y `backend/package.json` (el pie de página y el panel del sistema la leen solos).
 
+## 1.64.0 — 11 dic 2026 — Códigos de producto por dueño y descuentos fijos por cliente
+- **Código de producto único por dueño:** el mismo código puede existir como producto de bodega/fábrica y como producto propio de una tienda (o de otra tienda), cada uno con su stock y sus precios. Antes el código era único en toda la base y eso impedía cargar el inventario de la fábrica con los códigos que ya usan las tiendas. Los productos de bodega siguen siendo únicos entre sí y los de cada tienda, únicos dentro de la tienda.
+- **Productos nuevos de una tienda:** al crear uno desde la caja, el aviso de «código repetido» ahora revisa solo los productos de esa tienda. Las letras reservadas de la fábrica siguen bloqueadas.
+- **Descuentos fijos por cliente (fábrica):** cada cliente puede tener un descuento por línea (por código de producto, ej. KW 093 3S → 4 %) o uno general; nunca se apilan: se usa el de la línea y, si no hay, el general. En el pedido, el descuento del perfil se aplica solo y no se puede cambiar desde el pedido; si el cliente no tiene, sigue la regla anterior del vendedor con su tope. Se administra desde el perfil del cliente (por ahora solo por API: `GET`/`PUT /clientes/:id/descuentos-linea`; la pantalla va en una versión posterior).
+- Un descuento general de 0 % no cuenta como descuento fijo; uno por línea de 0 % sí (esa línea no admite descuento).
+- Base de datos: se quita la restricción de código único de `productos` y se crean dos índices parciales (bodega y tienda) y la tabla `cliente_descuentos_linea`. Es compatible con la versión anterior.
+- Sin cambios en la caja ni en las existencias de las tiendas.
+
 ## 1.63.0 — 9 dic 2026 — La fábrica factura con dos sociedades (fase 1)
 - **Dos sociedades:** Conejo Dorado SRL (IVA 13 %, todo lo anterior) y Jojo Socks (Corporación Suddhodani S.A., régimen simplificado: sin IVA). El inventario es el mismo; cambia quién factura. Solo la fábrica: las tiendas (POS) no cambian.
 - **Sociedad por pedido:** arriba del pedido nuevo hay un selector «Facturar con» (Conejo Dorado / Jojo Socks); el pedido completo se factura con la que elija el vendedor y el IVA se calcula con su tarifa. Administración puede cambiarla al editar el pedido y también al facturar (según lo que llegó; queda en la bitácora del pedido). Los productos no cambian.

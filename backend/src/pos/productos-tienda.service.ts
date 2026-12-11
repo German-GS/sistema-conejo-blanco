@@ -58,7 +58,7 @@ export class ProductosTiendaService {
     }
 
     const resultado = await this.dataSource.transaction(async (manager) => {
-      const [repetido] = await manager.query(`SELECT codigo, nombre FROM productos WHERE regexp_replace(upper(codigo), '[\\s\\-_.]+', '', 'g') = $1 LIMIT 1`, [claveCodigo(codigo)]);
+      const [repetido] = await manager.query(`SELECT codigo, nombre FROM productos WHERE regexp_replace(upper(codigo), '[\\s\\-_.]+', '', 'g') = $1 AND ubicacion_exclusiva_id = $2 LIMIT 1`, [claveCodigo(codigo), dto.ubicacionId]);
       if (repetido) throw new BadRequestException(`Ya existe un producto con el código ${repetido.codigo} (${repetido.nombre}). Búsquelo en la lista y úselo en la factura.`);
       // El lector de la caja busca por código de barras: aquí el código del producto hace de código de barras (como los demás productos de la tienda).
       const [barras] = await manager.query(`SELECT p.codigo FROM variantes_producto v JOIN productos p ON p.id = v.producto_id WHERE v.codigo_barras = $1 LIMIT 1`, [codigo]);

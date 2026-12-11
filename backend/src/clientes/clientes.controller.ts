@@ -1,7 +1,8 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { ClientesService } from './clientes.service.js';
 import { CrearClienteDto } from './dto/crear-cliente.dto.js';
 import { ActualizarClienteDto } from './dto/actualizar-cliente.dto.js';
+import { ReemplazarDescuentosLineaDto } from './dto/reemplazar-descuentos-linea.dto.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { PermissionsGuard } from '../auth/guards/permissions.guard.js';
 import { RequirePermissions } from '../auth/decorators/permissions.decorator.js';
@@ -27,6 +28,19 @@ export class ClientesController {
       return this.clientesService.buscar(buscar.trim());
     }
     return this.clientesService.listar();
+  }
+
+  // Descuentos fijos por línea del cliente (lectura: cualquier cuenta de personal).
+  @Get(':id/descuentos-linea')
+  listarDescuentosLinea(@Param('id', ParseUUIDPipe) id: string) {
+    return this.clientesService.listarDescuentosLinea(id);
+  }
+
+  @Put(':id/descuentos-linea')
+  @UseGuards(PermissionsGuard)
+  @RequirePermissions(Permiso.CLIENTES_GESTIONAR)
+  reemplazarDescuentosLinea(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ReemplazarDescuentosLineaDto) {
+    return this.clientesService.reemplazarDescuentosLinea(id, dto.items);
   }
 
   @Get(':id')
